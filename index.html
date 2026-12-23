@@ -375,8 +375,10 @@
         candidateMatIds: [],
         tempSelectedIds: new Set()
       },
-      // Vista de selección en Paso 2: 'FAMILY' o 'EXACT_LIST'
-      selectionTab: 'FAMILY'
+      // Panel desplegable de texto crudo del PDF por página y filtro rápido en Resumen
+      showRawPdfDrawer: false,
+      rawPdfSelectedPage: 0,
+      summaryFilterTerm: ''
     };
 
     // Palabras clave para clasificación automática de complementos (editable por el analista)
@@ -865,16 +867,18 @@
       if (!window.pdfjsLib) throw new Error('PDF.js no disponible');
       const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
       let fullText = '';
+      const pages = [];
 
       for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
         const page = await pdf.getPage(pageNum);
         const content = await page.getTextContent();
-        // Agrupar fragmentos por coordenada Y aproximada para reconstruir renglones tabulares
+        // Agrupar fragmentos por coordenada Y aproximada (tolerancia 3.5pt) para reconstruir filas tabulares
         const rowsMap = new Map();
         for (const item of content.items) {
-          const y = Math.round(item.transform[5] / 3) * 3;
+          if (!item.str || !item.str.trim()) continue;
+          const y = Math.round(item.transform[5] / 3.5) * 3.5;
           if (!rowsMap.has(y)) rowsMap.set(y, []);
-          rowsMap.get(y).push({ x: item.transform[4], str: item.str });
+          rowsMap.get(y).push({ x: item.transform[4], str: item.str.trim() });
         }
         const sortedY = Array.from(rowsMap.keys()).sort((a, b) => b - a);
         const lines = sortedY.map(y =>
@@ -885,82 +889,200 @@
             .trim()
         ).filter(Boolean);
 
+        pages.push({ pageNum, lines });
         fullText += `--- PÁGINA ${pageNum} ---\n` + lines.join('\n') + '\n\n';
       }
-      return fullText;
+      return { fullText, pages };
     }
 
     /**
-     * Parser heurístico local para hojas APU en PDF.
+     * Normaliza números en formatos latinoamericanos o anglosajones (ej. "1.250,50" o "1,250.50")
+     */
+    function parseFlexibleNumber(str) {
+      if (!str) return '0';
+      let s = String(str).replace(/[$€Bs\s%]/gi, '').trim();
+      if (s.includes(',') && s.includes('.')) {
+        if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+          s = s.replace(/\./g, '').replace(',', '.');
+        } else {
+          s = s.replace(/,/g, '');
+        }
+      } else if (s.includes(',')) {
+        // Si tiene exactamente 3 dígitos después de la coma y no hay punto, puede ser miles, si no decimal
+        const parts = s.split(',');
+        if (parts.length === 2 && parts[1].length <= 4) {
+          s = s.replace(',', '.');
+        } else {
+          s = s.replace(/,/g, '');
+        }
+      }
+      const num = parseFloat(s);
+      return isNaN(num) ? '0' : String(num);
+    }
+
+    /**
+     * Parser heurístico permisivo multi-formato (LuloWin, Maprex, Opus, Excel a PDF y genéricos).
      * Todo PDF entra SIEMPRE con `verified: false` (modo BORRADOR — VERIFICAR EN HOJA).
      */
-    function parseExtractedPdfTextToIsolatedDoc(fileName, rawText) {
+    function parseExtractedPdfTextToIsolatedDoc(fileName, extracted) {
+      const rawText = typeof extracted === 'string' ? extracted : (extracted.fullText || '');
+      const rawPages = (typeof extracted === 'object' && Array.isArray(extracted.pages))
+        ? extracted.pages
+        : [{ pageNum: 1, lines: rawText.split('\n').filter(Boolean) }];
+
       const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
 
-      // Detectar porcentajes de Administración y Utilidad si aparecen en el texto
+      // Detectar porcentajes de Administración, Utilidad o AIU
       let pctAdm = '12.00';
       let pctUtil = '10.00';
       let pctAiu = '22.00';
       let scheme = 'CASCADA';
 
-      const admMatch = rawText.match(/administraci[oó]n[^0-9]{0,20}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
-      const utilMatch = rawText.match(/utilidad[^0-9]{0,20}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
-      const aiuMatch = rawText.match(/\bAIU\b[^0-9]{0,20}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+      const admMatch = rawText.match(/administraci[oó]n[^0-9]{0,25}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+      const utilMatch = rawText.match(/utilidad[^0-9]{0,25}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+      const aiuMatch = rawText.match(/\bAIU\b[^0-9]{0,25}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
 
-      if (admMatch) pctAdm = admMatch[1].replace(',', '.');
-      if (utilMatch) pctUtil = utilMatch[1].replace(',', '.');
+      if (admMatch) pctAdm = parseFlexibleNumber(admMatch[1]);
+      if (utilMatch) pctUtil = parseFlexibleNumber(utilMatch[1]);
       if (aiuMatch && !admMatch) {
-        pctAiu = aiuMatch[1].replace(',', '.');
+        pctAiu = parseFlexibleNumber(aiuMatch[1]);
         scheme = 'AIU_SUMA';
       }
 
       const partidas = [];
       let currentPartida = null;
+      let currentSection = 'UNKNOWN'; // MATERIALS | EQUIPMENT | LABOR | UNKNOWN
 
-      // Expresión para detectar encabezados típicos de partida y filas numéricas de insumos
-      const partidaHeaderRegex = /^([A-Z0-9]{1,4}[-.][A-Z0-9.-]{2,12})\s+(.{6,80}?)\s+(m2|m3|ml|kg|glb|und|pza|pto|saco|gal|lt)\s+(\d+(?:[.,]\d+)?)\s+\$?\s*(\d+(?:[.,]\d+)?)/i;
-      const materialRowRegex = /^(.{5,65}?)\s+(gal|lt|kg|und|saco|m2|m3|ml|pza|cunete)\s+(\d+(?:[.,]\d+)?)\s+(\d{1,2}(?:[.,]\d+)?)\s*%?\s+\$?\s*(\d+(?:[.,]\d+)?)/i;
+      const unitToken = '(?:m2|m3|ml|m|kg|kgf|ton|glb|gl|und|u|pza|pto|saco|sco|gal|gln|lt|lts|l|cunete|cuñete|rollo|rll|caja|cja|jgo|par|bolsa|bls|lata|plancha|lamina|lámina|tubo|barra|cabilla|km|ha|dia|día|hr|hh)';
+      const numToken = '\\d{1,3}(?:[.,]\\d{3})*(?:[.,]\\d+)?|\\d+(?:[.,]\\d+)?';
+
+      // Detectores de encabezado de partida (LuloWin, Maprex, Opus, tablas estándar)
+      const partidaHeaderExplicit = new RegExp(`^(?:PARTIDA|ITEM|ÍTEM|COD\\.?|CÓDIGO)?\\s*[:#-]?\\s*([A-Z]{0,4}\\d{1,4}[-.\\/][A-Z0-9.-]{1,14}|\\d{1,2}\\.\\d{1,3}(?:\\.\\d{1,3})?)\\s+(.{5,120})`, 'i');
+      const ignoreLineRegex = /^(?:---|p[áa]gina\s+\d|subtotal|total\s+materiales|total\s+equipos|total\s+mano|costo\s+directo|precio\s+unitario|descripci[oó]n\s+unidad|c[oó]digo\s+descripci[oó]n|an[áa]lisis\s+de\s+precio)/i;
 
       for (const line of lines) {
-        const pMatch = line.match(partidaHeaderRegex);
-        if (pMatch) {
+        if (ignoreLineRegex.test(line)) {
+          // Capturar P.U. declarado si aparece en línea de Precio Unitario
+          const puLineMatch = line.match(/precio\s+unitario[^0-9]{0,20}\$?\s*([0-9.,]+)/i);
+          if (puLineMatch && currentPartida && D(currentPartida.puPdf).eq(0)) {
+            currentPartida.puPdf = parseFlexibleNumber(puLineMatch[1]);
+          }
+          continue;
+        }
+
+        // Detectar cambios de sección dentro de un APU
+        if (/^(?:\d+\.\s*)?materiales\b/i.test(line) && line.length < 45) {
+          currentSection = 'MATERIALS';
+          continue;
+        }
+        if (/^(?:\d+\.\s*)?(?:equipos|herramientas|maquinaria)\b/i.test(line) && line.length < 55) {
+          currentSection = 'EQUIPMENT';
+          continue;
+        }
+        if (/^(?:\d+\.\s*)?(?:mano\s+de\s+obra|personal|cuadrilla)\b/i.test(line) && line.length < 55) {
+          currentSection = 'LABOR';
+          continue;
+        }
+
+        // 1) Intentar detectar encabezado de Partida
+        const pMatch = line.match(partidaHeaderExplicit);
+        const looksLikePartida = pMatch && (
+          /^PARTIDA|^ITEM|^ÍTEM/i.test(line) ||
+          /^[A-Z]{1,3}[-.]\d{2,4}/i.test(pMatch[1]) ||
+          /^\d{1,2}\.\d{1,2}\.\d{1,3}/.test(pMatch[1])
+        );
+
+        if (looksLikePartida) {
+          const code = pMatch[1].toUpperCase();
+          let rest = pMatch[2].trim();
+          let unit = 'und';
+          let cantObra = '1.00';
+          let puPdf = '0.00';
+
+          // Extraer unidad, cantidad y P.U. si vienen al final de la línea de partida
+          const tailMatch = rest.match(new RegExp(`\\s+(${unitToken})\\s+(${numToken})(?:\\s+\\$?\\s*(${numToken}))?\\s*$`, 'i'));
+          if (tailMatch) {
+            unit = tailMatch[1].toLowerCase();
+            cantObra = parseFlexibleNumber(tailMatch[2]);
+            if (tailMatch[3]) puPdf = parseFlexibleNumber(tailMatch[3]);
+            rest = rest.slice(0, tailMatch.index).trim();
+          }
+
           currentPartida = {
             id: uid('part'),
-            code: pMatch[1].toUpperCase(),
-            desc: pMatch[2].trim(),
-            unit: pMatch[3].toLowerCase(),
-            cantObra: pMatch[4].replace(',', '.'),
-            puPdf: pMatch[5].replace(',', '.'),
+            code,
+            desc: rest || 'Partida detectada en PDF',
+            unit,
+            cantObra,
+            puPdf,
             otrosDirectos: '0.0000',
             schemeMode: 'INHERIT',
             pctAdm,
             pctUtil,
             pctAiu,
             explicitFactor: '1.0000',
-            verified: false, // Obligatorio revisar en hoja antes de cerrar
+            verified: false,
             materials: []
           };
           partidas.push(currentPartida);
+          currentSection = 'UNKNOWN';
           continue;
         }
 
-        const mMatch = line.match(materialRowRegex);
+        // Si estamos explícitamente en Equipos o Mano de Obra, no contaminar la lista de Materiales
+        if (currentSection === 'EQUIPMENT' || currentSection === 'LABOR') {
+          continue;
+        }
+
+        // 2) Detección permisiva de renglones de Materiales:
+        // Busca una descripción seguida de una unidad y al menos 2 valores numéricos (Cant, Precio, y opcionalmente %Desp y Total)
+        const matRegex = new RegExp(`^(.{4,95}?)\\s+(${unitToken})\\s+((?:\\$?\\s*(?:${numToken})%?\\s*){2,5})$`, 'i');
+        const mMatch = line.match(matRegex);
+
         if (mMatch) {
           if (!currentPartida) {
             currentPartida = createBlankPartida('P-PDF-01');
+            currentPartida.desc = 'Partida general detectada en PDF (verificar código y descripción)';
+            currentPartida.materials = [];
             partidas.push(currentPartida);
           }
-          const desc = mMatch[1].trim();
-          currentPartida.materials.push({
-            id: uid('mat'),
-            desc,
-            unit: mMatch[2].toLowerCase(),
-            cantMat: mMatch[3].replace(',', '.'),
-            pctDesp: mMatch[4].replace(',', '.'),
-            costoUnit: mMatch[5].replace(',', '.'),
-            family: inferFamily(desc),
-            isComplement: detectComplement(desc)
-          });
+
+          const rawDesc = mMatch[1].replace(/^\d{1,3}[.)-]\s*/, '').trim();
+          const unit = mMatch[2].toLowerCase();
+          const numsChunk = mMatch[3].trim();
+          const rawNums = numsChunk.match(new RegExp(`(?:${numToken})%?`, 'g')) || [];
+
+          if (rawDesc.length >= 3 && rawNums.length >= 2) {
+            let cantMat = parseFlexibleNumber(rawNums[0]);
+            let pctDesp = '0.00';
+            let costoUnit = parseFlexibleNumber(rawNums[1]);
+
+            // Si hay 3 o más números: determinar si el segundo es %Desp (ej. tiene % o es <= 30 y el 3ro es costo)
+            if (rawNums.length >= 3) {
+              const hasPctSign = rawNums[1].includes('%');
+              const n1 = parseFloat(parseFlexibleNumber(rawNums[1]));
+              const n2 = parseFloat(parseFlexibleNumber(rawNums[2]));
+              if (hasPctSign || (rawNums.length >= 4 && n1 <= 35)) {
+                pctDesp = parseFlexibleNumber(rawNums[1]);
+                costoUnit = parseFlexibleNumber(rawNums[2]);
+              } else {
+                // Formato típico: Cant | CostoUnit | Total (sin columna %Desp)
+                cantMat = parseFlexibleNumber(rawNums[0]);
+                costoUnit = parseFlexibleNumber(rawNums[1]);
+              }
+            }
+
+            currentPartida.materials.push({
+              id: uid('mat'),
+              desc: rawDesc,
+              unit,
+              cantMat,
+              pctDesp,
+              costoUnit,
+              family: inferFamily(rawDesc),
+              isComplement: detectComplement(rawDesc)
+            });
+          }
         }
       }
 
@@ -973,6 +1095,7 @@
         name: fileName.replace(/\.pdf$/i, ''),
         sourceType: 'PDF EXTRAÍDO EN NAVEGADOR',
         rawText: rawText || 'Documento PDF procesado.',
+        rawPages,
         scheme,
         pctAdm,
         pctUtil,
@@ -1265,6 +1388,48 @@
       if (!doc) return;
       document.getElementById('rawPdfTextContent').textContent = doc.rawText || 'Sin texto crudo registrado.';
       document.getElementById('rawPdfModal').classList.remove('hidden');
+    }
+
+    function toggleRawPdfDrawer() {
+      appState.showRawPdfDrawer = !appState.showRawPdfDrawer;
+      appState.rawPdfSelectedPage = 0;
+      renderAll();
+    }
+
+    function setRawPdfPage(idx) {
+      appState.rawPdfSelectedPage = Number(idx) || 0;
+      renderAll();
+    }
+
+    /** Agrega rápidamente una línea del texto crudo del PDF como material a la partida elegida */
+    function addRawLineAsMaterial(lineText) {
+      const doc = getActiveDoc();
+      if (!doc || !doc.partidas.length) return;
+      const selectEl = document.getElementById('rawTargetPartidaSelect');
+      const targetPartidaId = selectEl ? selectEl.value : doc.partidas[0].id;
+      const p = doc.partidas.find(x => x.id === targetPartidaId) || doc.partidas[0];
+
+      const nums = lineText.match(/\d+(?:[.,]\d+)?/g) || [];
+      const cleanDesc = lineText.replace(/\s+\d+(?:[.,]\d+)?.*$/, '').trim() || lineText.slice(0, 70);
+
+      p.materials.push({
+        id: uid('mat'),
+        desc: cleanDesc,
+        unit: 'und',
+        cantMat: nums[0] ? parseFlexibleNumber(nums[0]) : '1.0000',
+        pctDesp: '0.00',
+        costoUnit: nums[1] ? parseFlexibleNumber(nums[1]) : '0.00',
+        family: inferFamily(cleanDesc),
+        isComplement: detectComplement(cleanDesc)
+      });
+      p.verified = false;
+      renderAll();
+      showToast(`Renglón agregado a la partida ${p.code}. Verifique unidad, cantidad y costo.`, 'success');
+    }
+
+    function setSummaryFilter(val) {
+      appState.summaryFilterTerm = val;
+      renderAll();
     }
 
     // =========================================================================
@@ -1977,8 +2142,47 @@
       }
 
       const bloqueBText = generateBloqueBText(doc, evalDoc);
+      const docPages = Array.isArray(doc.rawPages) && doc.rawPages.length
+        ? doc.rawPages
+        : [{ pageNum: 1, lines: (doc.rawText || '').split('\n').filter(Boolean) }];
+      const activePageIdx = Math.min(appState.rawPdfSelectedPage, docPages.length - 1);
+      const activePageObj = docPages[Math.max(0, activePageIdx)] || { pageNum: 1, lines: [] };
+      const filterLower = (appState.summaryFilterTerm || '').trim().toLowerCase();
 
       workspace.innerHTML = `
+        <!-- =============================================================== -->
+        <!-- BARRA DE FLUJO NUMERADO PASO A PASO                             -->
+        <!-- =============================================================== -->
+        <nav class="bg-white border border-slate-200 rounded-xl px-4 py-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-3">
+          <div class="flex flex-wrap items-center gap-2 sm:gap-4 text-xs">
+            <div class="inline-flex items-center gap-1.5 font-bold text-slate-900">
+              <span class="w-5 h-5 rounded-full bg-slate-900 text-white text-[11px] flex items-center justify-center font-mono">1</span>
+              Cargar PDF / Presupuesto
+            </div>
+            <span class="text-slate-300">→</span>
+            <div class="inline-flex items-center gap-1.5 font-bold text-blue-800">
+              <span class="w-5 h-5 rounded-full bg-blue-700 text-white text-[11px] flex items-center justify-center font-mono">2</span>
+              Resumen y Selección de Materiales (${doc.selectedMatIds.length}/${totalMaterialsInDoc})
+            </div>
+            <span class="text-slate-300">→</span>
+            <div class="inline-flex items-center gap-1.5 font-bold ${evalDoc.isFailClosed ? 'text-amber-700' : 'text-emerald-800'}">
+              <span class="w-5 h-5 rounded-full ${evalDoc.isFailClosed ? 'bg-amber-500 text-slate-950' : 'bg-emerald-700 text-white'} text-[11px] flex items-center justify-center font-mono">3</span>
+              Auditoría y Resultados (Bloques A y B)
+            </div>
+          </div>
+          <div class="flex items-center gap-2">
+            <button onclick="toggleRawPdfDrawer()"
+              class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                appState.showRawPdfDrawer
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-300'
+              }">
+              <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+              ${appState.showRawPdfDrawer ? 'Ocultar texto crudo del PDF' : 'Ver texto crudo del PDF'}
+            </button>
+          </div>
+        </nav>
+
         <!-- =============================================================== -->
         <!-- BANNER DE ESTADO FAIL-CLOSED Y ESQUEMA DEL DOCUMENTO AISLADO    -->
         <!-- =============================================================== -->
@@ -2089,23 +2293,122 @@
         </section>
 
         <!-- =============================================================== -->
-        <!-- PASO 1: REVISIÓN Y EDICIÓN OBLIGATORIA DE HOJA APU              -->
+        <!-- PANEL DESPLEGABLE: TEXTO CRUDO DEL PDF POR PÁGINA               -->
+        <!-- =============================================================== -->
+        ${appState.showRawPdfDrawer ? `
+          <section class="bg-slate-900 text-slate-100 rounded-xl border border-slate-700 shadow-md overflow-hidden">
+            <div class="px-4 py-3 bg-slate-950 border-b border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-amber-300">Texto Crudo Extraído del PDF (Contraste y Rescate de Renglones)</h3>
+                <p class="text-[11px] text-slate-400">Si algún material no se tabuló automáticamente, elija la partida destino y pulse "+ Agregar" en la línea correspondiente.</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2">
+                <select id="rawTargetPartidaSelect" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 border border-slate-700 text-white">
+                  ${doc.partidas.map(p => `<option value="${p.id}">Destino: ${escapeHtml(p.code)} — ${escapeHtml(p.desc.slice(0, 32))}</option>`).join('')}
+                </select>
+                <select onchange="setRawPdfPage(this.value)" class="px-2.5 py-1.5 text-xs rounded-lg bg-slate-800 border border-slate-700 text-white">
+                  ${docPages.map((pg, idx) => `<option value="${idx}" ${idx === activePageIdx ? 'selected' : ''}>Página ${pg.pageNum} (${pg.lines.length} líneas)</option>`).join('')}
+                </select>
+              </div>
+            </div>
+            <div class="max-h-72 overflow-y-auto divide-y divide-slate-800/80 font-mono text-[11px]">
+              ${activePageObj.lines.length === 0 ? `
+                <div class="p-4 text-slate-400 italic">Sin líneas de texto en esta página.</div>
+              ` : activePageObj.lines.map(ln => `
+                <div class="px-4 py-1.5 flex items-center justify-between gap-3 hover:bg-slate-800/70">
+                  <span class="truncate text-slate-200" title="${escapeHtml(ln)}">${escapeHtml(ln)}</span>
+                  <button onclick='addRawLineAsMaterial(${JSON.stringify(ln)})'
+                    class="shrink-0 px-2 py-0.5 rounded bg-blue-600 hover:bg-blue-500 text-white text-[10px] font-sans font-semibold transition">
+                    + Agregar a partida
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </section>
+        ` : ''}
+
+        <!-- =============================================================== -->
+        <!-- PASO 2 OBLIGATORIO: RESUMEN DE MATERIALES DETECTADOS Y SELECCIÓN-->
         <!-- =============================================================== -->
         <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
           <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
-              <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Paso 1 Obligatorio</span>
-              <h3 class="text-sm font-bold">Revisión, Edición y Conciliación de Hoja APU Antes de Calcular (USD)</h3>
+              <span class="text-[10px] font-mono uppercase tracking-wider text-amber-300">Paso 2 Obligatorio · Resumen de Materiales Detectados por Partida</span>
+              <h3 class="text-sm font-bold">Marque qué Materiales Comprará Directo y Verifique la Hoja APU (USD)</h3>
             </div>
-            <button onclick="addPartidaToActiveDoc()"
-              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition">
-              + Agregar Partida
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-xs font-mono bg-slate-800 px-2.5 py-1 rounded border border-slate-700">
+                Compra Directa: <strong>${doc.selectedMatIds.length}</strong> / ${totalMaterialsInDoc} materiales
+              </span>
+              ${doc.selectedMatIds.length > 0 ? `
+                <button onclick="clearSelectedMaterials()" class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition">
+                  Limpiar selección
+                </button>
+              ` : ''}
+              <button onclick="openPasteModal()"
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition">
+                + Pegar tabla Excel/PDF
+              </button>
+              <button onclick="addPartidaToActiveDoc()"
+                class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-600 hover:bg-blue-500 text-white transition">
+                + Agregar Partida
+              </button>
+            </div>
+          </div>
+
+          <!-- Barra superior de filtrado y selección inteligente por familia/palabra clave -->
+          <div class="px-5 py-3.5 bg-slate-50 border-b border-slate-200 space-y-2.5">
+            <div class="flex flex-col md:flex-row md:items-center gap-2.5">
+              <div class="flex-1 flex gap-2">
+                <input type="text" id="familySearchInput" value="${escapeHtml(appState.summaryFilterTerm)}"
+                  oninput="appState.summaryFilterTerm = this.value"
+                  onkeydown="if(event.key==='Enter') triggerFamilySearch()"
+                  placeholder="Filtrar o seleccionar por familia/palabra clave (ej. pintura, cemento, cable, acero)..."
+                  class="flex-1 px-3.5 py-2 text-xs rounded-lg border border-slate-300 bg-white focus:outline-none focus:border-slate-900" />
+                <button onclick="triggerFamilySearch()"
+                  class="px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition shrink-0">
+                  Seleccionar por Familia (Confirmación)
+                </button>
+                <button onclick="setSummaryFilter(document.getElementById('familySearchInput').value)"
+                  class="px-3 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition shrink-0">
+                  Filtrar vista
+                </button>
+                ${appState.summaryFilterTerm ? `
+                  <button onclick="setSummaryFilter('')"
+                    class="px-2.5 py-2 rounded-lg text-xs font-semibold text-rose-700 hover:bg-rose-50 transition shrink-0">
+                    Quitar filtro
+                  </button>
+                ` : ''}
+              </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="text-[11px] font-semibold text-slate-500 mr-1">Familias detectadas (clic abre panel de confirmación):</span>
+              ${Array.from(familyCounts.entries()).map(([fam, count]) => `
+                <button onclick="triggerFamilySearch('${escapeHtml(fam)}')"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-semibold bg-white hover:bg-blue-50 text-slate-800 border border-slate-300 transition">
+                  <span>${escapeHtml(fam)}</span>
+                  <span class="px-1.5 rounded bg-slate-100 text-[10px] font-mono text-slate-600">${count}</span>
+                </button>
+              `).join('')}
+            </div>
           </div>
 
           <div class="p-4 sm:p-5 space-y-5">
             ${evalDoc.rows.map(r => {
               const p = r.partida;
+              const visibleMaterials = filterLower
+                ? r.evaluatedMaterials.filter(m =>
+                    String(m.desc).toLowerCase().includes(filterLower) ||
+                    String(m.family).toLowerCase().includes(filterLower) ||
+                    String(p.desc).toLowerCase().includes(filterLower) ||
+                    String(p.code).toLowerCase().includes(filterLower)
+                  )
+                : r.evaluatedMaterials;
+
+              if (filterLower && visibleMaterials.length === 0 && !String(p.desc).toLowerCase().includes(filterLower)) {
+                return '';
+              }
+
               const statusBadge = r.exceedsTolerance
                 ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300">DISCREPANCIA Δ $${fmtUSD(r.diffReconstruccion)} &gt; $0.02 (BLOQUEADO)</span>`
                 : (p.verified
@@ -2126,7 +2429,7 @@
                           <input type="checkbox" ${p.verified && !r.exceedsTolerance ? 'checked' : ''} ${r.exceedsTolerance ? 'disabled' : ''}
                             onchange="updatePartidaField('${p.id}', 'verified', this.checked)"
                             class="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600" />
-                          Verificado en hoja
+                          Partida verificada
                         </label>
                         <button onclick="deletePartidaFromActiveDoc('${p.id}')" class="text-xs text-rose-600 hover:underline font-medium">
                           Eliminar partida
@@ -2156,7 +2459,7 @@
                           class="w-full px-2 py-1 text-xs num-usd rounded border border-slate-300 bg-white" />
                       </div>
                       <div class="col-span-1 sm:col-span-2 lg:col-span-2">
-                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5" title=" Mano de Obra + Equipos + Materiales menores que NO se desglosan abajo">Otros Directos MO+EQ (USD)</label>
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5" title="Mano de Obra + Equipos + Materiales menores que NO se desglosan abajo">Otros Directos MO+EQ (USD)</label>
                         <input type="number" step="0.0001" value="${escapeHtml(p.otrosDirectos)}" onchange="updatePartidaField('${p.id}', 'otrosDirectos', this.value)"
                           class="w-full px-2 py-1 text-xs num-usd rounded border border-slate-300 bg-white" />
                       </div>
@@ -2202,35 +2505,42 @@
                     </div>
                   </div>
 
-                  <!-- Tabla de Materiales / Insumos de la Partida -->
+                  <!-- Tabla de Materiales Detectados con Checkbox Directo de Compra Directa -->
                   <div class="overflow-x-auto">
                     <table class="w-full text-xs">
                       <thead class="bg-white text-slate-500 border-b border-slate-200">
                         <tr>
+                          <th class="py-2 px-2.5 text-center w-24 text-blue-800 font-bold" title="Marque para retirar este material por Compra Directa">Compra Directa</th>
                           <th class="py-2 px-3 text-left">Descripción Exacta del Material en APU</th>
-                          <th class="py-2 px-2 text-left w-36">Familia / Categoría</th>
-                          <th class="py-2 px-2 text-center w-24" title="Fondo, primer, solvente, thinner, catalizador, etc.">¿Complemento?</th>
+                          <th class="py-2 px-2 text-left w-32">Familia</th>
+                          <th class="py-2 px-2 text-center w-16" title="Fondo, primer, solvente, thinner, catalizador, etc.">Compl.</th>
                           <th class="py-2 px-2 text-center w-16">Und</th>
                           <th class="py-2 px-2 text-right w-24">Cant./Rend.</th>
-                          <th class="py-2 px-2 text-right w-24">% Desp.</th>
-                          <th class="py-2 px-2 text-right w-28">Costo Unit. (USD)</th>
-                          <th class="py-2 px-3 text-right w-28">Base c/Desp.</th>
-                          <th class="py-2 px-2 text-center w-10"></th>
+                          <th class="py-2 px-2 text-right w-20">% Desp.</th>
+                          <th class="py-2 px-2 text-right w-24">Costo Unit.</th>
+                          <th class="py-2 px-3 text-right w-24">Aporte Base</th>
+                          <th class="py-2 px-2 text-center w-8"></th>
                         </tr>
                       </thead>
                       <tbody class="divide-y divide-slate-100">
-                        ${r.evaluatedMaterials.length === 0 ? `
+                        ${visibleMaterials.length === 0 ? `
                           <tr>
-                            <td colspan="9" class="py-3 px-4 text-center text-slate-400 italic">
+                            <td colspan="10" class="py-3 px-4 text-center text-slate-400 italic">
                               Partida sin materiales desglosados (ej. mano de obra / servicio puro → se marcará "No aplica / Sin cambios").
                             </td>
                           </tr>
-                        ` : r.evaluatedMaterials.map(m => `
-                          <tr class="${m.isSelected ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'}">
+                        ` : visibleMaterials.map(m => `
+                          <tr class="${m.isSelected ? 'bg-blue-50/70' : 'hover:bg-slate-50/70'}">
+                            <td class="py-1.5 px-2.5 text-center">
+                              <input type="checkbox" ${m.isSelected ? 'checked' : ''}
+                                onchange="toggleExactRowSelection('${m.id}', this.checked)"
+                                class="w-4 h-4 rounded border-blue-400 text-blue-700 focus:ring-blue-600 cursor-pointer"
+                                title="Marcar para Compra Directa (Retirar del APU)" />
+                            </td>
                             <td class="py-1.5 px-3">
                               <input type="text" value="${escapeHtml(m.desc)}"
                                 onchange="updateMaterialField('${p.id}', '${m.id}', 'desc', this.value)"
-                                class="w-full px-2 py-1 rounded border border-slate-200 focus:border-slate-500 bg-white" />
+                                class="w-full px-2 py-1 rounded border border-slate-200 focus:border-slate-500 bg-white ${m.isSelected ? 'font-semibold text-blue-950' : ''}" />
                             </td>
                             <td class="py-1.5 px-2">
                               <input type="text" value="${escapeHtml(m.family)}"
@@ -2277,7 +2587,7 @@
                   <div class="px-3.5 py-2 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between">
                     <button onclick="addMaterialToPartida('${p.id}')"
                       class="text-xs font-semibold text-blue-700 hover:text-blue-900">
-                      + Añadir renglón de material a ${escapeHtml(p.code)}
+                      + Agregar material a esta partida (${escapeHtml(p.code)})
                     </button>
                     <div class="text-[11px] font-mono text-slate-500">
                       Suma Materiales: $${fmtExact(r.sumMatDirecto, 4, 4)} + Otros Directos: $${fmtExact(r.otrosDirectos, 4, 4)} = Costo Directo $${fmtExact(r.totalCostoDirecto, 4, 4)}
@@ -2286,122 +2596,6 @@
                 </div>
               `;
             }).join('')}
-          </div>
-        </section>
-
-        <!-- =============================================================== -->
-        <!-- PASO 2: FLUJO INTERACTIVO OBLIGATORIO DE SELECCIÓN              -->
-        <!-- =============================================================== -->
-        <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
-          <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <span class="text-[10px] font-mono uppercase tracking-wider text-amber-300">Paso 2 · Prohibido Recalcular a Ciegas</span>
-              <h3 class="text-sm font-bold">Selección Controlada de Materiales a Retirar por Compra Directa</h3>
-            </div>
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-mono bg-slate-800 px-2.5 py-1 rounded border border-slate-700">
-                Seleccionados: <strong>${doc.selectedMatIds.length}</strong> de ${totalMaterialsInDoc} renglones
-              </span>
-              ${doc.selectedMatIds.length > 0 ? `
-                <button onclick="clearSelectedMaterials()" class="px-2.5 py-1 rounded text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition">
-                  Limpiar Selección
-                </button>
-              ` : ''}
-            </div>
-          </div>
-
-          <!-- Selector de modo de selección -->
-          <div class="px-5 pt-4 border-b border-slate-200 flex flex-wrap gap-2 bg-slate-50">
-            <button onclick="setSelectionTab('FAMILY')"
-              class="px-4 py-2 text-xs font-bold rounded-t-lg border-t border-x transition ${
-                appState.selectionTab === 'FAMILY'
-                  ? 'bg-white text-slate-900 border-slate-200 -mb-px'
-                  : 'bg-slate-100 text-slate-600 border-transparent hover:text-slate-900'
-              }">
-              A) Por Categoría / Familia Genérica (Abre Panel de Confirmación)
-            </button>
-            <button onclick="setSelectionTab('EXACT_LIST')"
-              class="px-4 py-2 text-xs font-bold rounded-t-lg border-t border-x transition ${
-                appState.selectionTab === 'EXACT_LIST'
-                  ? 'bg-white text-slate-900 border-slate-200 -mb-px'
-                  : 'bg-slate-100 text-slate-600 border-transparent hover:text-slate-900'
-              }">
-              B) Lista Cerrada de Renglones Exactos
-            </button>
-          </div>
-
-          <div class="p-5">
-            ${appState.selectionTab === 'FAMILY' ? `
-              <div class="space-y-4">
-                <p class="text-xs text-slate-600">
-                  Al buscar o elegir una familia genérica (ej. <strong>"Pinturas"</strong>), el sistema <strong>no recalcula a ciegas</strong>: agrupa los renglones candidatos para que usted confirme en qué partidas aplica y si incluye o excluye complementos (fondos, primers, solventes, thinners, catalizadores).
-                </p>
-
-                <div class="flex flex-col sm:flex-row gap-2 max-w-2xl">
-                  <input type="text" id="familySearchInput" placeholder="Ej. Pinturas, Acero, Cemento, Epóxico..."
-                    onkeydown="if(event.key==='Enter') triggerFamilySearch()"
-                    class="flex-1 px-3.5 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-slate-900" />
-                  <button onclick="triggerFamilySearch()"
-                    class="px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition shrink-0">
-                    Inspeccionar Candidatos y Confirmar Alcance
-                  </button>
-                </div>
-
-                <div class="flex flex-wrap items-center gap-2 pt-1">
-                  <span class="text-xs font-semibold text-slate-500">Familias detectadas en este APU:</span>
-                  ${Array.from(familyCounts.entries()).map(([fam, count]) => `
-                    <button onclick="triggerFamilySearch('${escapeHtml(fam)}')"
-                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition">
-                      <span>${escapeHtml(fam)}</span>
-                      <span class="px-1.5 py-0.2 rounded bg-white text-[10px] font-mono text-slate-600 border border-slate-200">${count}</span>
-                    </button>
-                  `).join('')}
-                </div>
-              </div>
-            ` : `
-              <div class="space-y-3">
-                <p class="text-xs text-slate-600">
-                  Marque directamente una lista cerrada de renglones exactos identificados por partida para aplicar el recálculo inmediato en USD.
-                </p>
-                <div class="overflow-x-auto border border-slate-200 rounded-xl">
-                  <table class="w-full text-xs">
-                    <thead class="bg-slate-100 text-slate-600 border-b border-slate-200">
-                      <tr>
-                        <th class="py-2 px-3 text-center w-12">Retirar</th>
-                        <th class="py-2 px-3 text-left">Partida</th>
-                        <th class="py-2 px-3 text-left">Descripción Exacta del Renglón</th>
-                        <th class="py-2 px-3 text-left">Familia / Tipo</th>
-                        <th class="py-2 px-3 text-center">Und</th>
-                        <th class="py-2 px-3 text-right">% Desp.</th>
-                        <th class="py-2 px-3 text-right">Base c/Desp. (USD)</th>
-                        <th class="py-2 px-3 text-right">Desc. P.U. c/Ind. (USD)</th>
-                      </tr>
-                    </thead>
-                    <tbody class="divide-y divide-slate-100">
-                      ${evalDoc.rows.flatMap(r => r.evaluatedMaterials.map(m => `
-                        <tr class="${m.isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'}">
-                          <td class="py-2 px-3 text-center">
-                            <input type="checkbox" ${m.isSelected ? 'checked' : ''}
-                              onchange="toggleExactRowSelection('${m.id}', this.checked)"
-                              class="rounded border-slate-300 text-slate-900" />
-                          </td>
-                          <td class="py-2 px-3 font-mono font-semibold text-slate-800">${escapeHtml(r.partida.code)}</td>
-                          <td class="py-2 px-3 font-medium text-slate-900">${escapeHtml(m.desc)}</td>
-                          <td class="py-2 px-3">
-                            <span class="text-slate-600">${escapeHtml(m.family)}</span>
-                            ${m.isComplement ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800">Compl.</span>' : ''}
-                          </td>
-                          <td class="py-2 px-3 text-center font-mono">${escapeHtml(m.unit)}</td>
-                          <td class="py-2 px-3 num-usd">${fmtExact(m.pctDesp, 2, 2)}%</td>
-                          <td class="py-2 px-3 num-usd text-slate-600">$${fmtExact(m.baseMat, 6, 4)}</td>
-                          <td class="py-2 px-3 num-usd font-bold text-slate-900">$${fmtUSD(m.descPuRenglon)}</td>
-                        </tr>
-                      `)).join('')}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            `}
           </div>
         </section>
 
