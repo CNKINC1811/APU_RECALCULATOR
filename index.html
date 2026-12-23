@@ -1,0 +1,2570 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Recalculador APU — Compra Directa (USD)</title>
+
+  <!-- Tipografía Inter y JetBrains Mono para cifras tabulares -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Decimal.js: Aritmética decimal exacta sin errores de coma flotante ni redondeos intermedios -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/decimal.js/10.4.3/decimal.min.js"></script>
+
+  <!-- PDF.js: Extracción 100% local en navegador -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+  <!-- SheetJS: Exportación XLSX con fórmulas vivas -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+  <style>
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .num-usd {
+      font-family: 'JetBrains Mono', monospace;
+      font-variant-numeric: tabular-nums;
+      text-align: right;
+    }
+    /* Scrollbar sobrio de oficina técnica */
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #f1f5f9;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 4px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- ENCABEZADO PRINCIPAL DE OFICINA TÉCNICA                               -->
+  <!-- ===================================================================== -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-start sm:items-center gap-3">
+        <div class="w-10 h-10 rounded-lg bg-slate-900 text-white flex items-center justify-center shrink-0 font-mono font-bold text-sm tracking-tight shadow-sm">
+          APU
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <h1 class="text-base sm:text-lg font-bold text-slate-900 tracking-tight">
+              Recalculador APU — Compra Directa (USD)
+            </h1>
+            <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-300">
+              PRECISIÓN DECIMAL EXACTA
+            </span>
+          </div>
+          <p class="text-xs text-slate-500">
+            Auditoría de desglose de materiales por suministro directo · Procesamiento 100% local · Aislamiento estricto por oferente
+          </p>
+        </div>
+      </div>
+
+      <!-- Acciones de Carga Documental y Limpieza -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Input oculto para carga local de 1 o varios PDFs aislados -->
+        <input type="file" id="pdfFileInput" accept="application/pdf" multiple class="hidden" />
+        <button onclick="document.getElementById('pdfFileInput').click()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition shadow-sm">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 16v-8m0 0l-3 3m3-3l3 3M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1"/></svg>
+          Cargar PDF(s) APU
+        </button>
+
+        <button onclick="openPasteModal()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
+          Carga Manual / Pegar Datos
+        </button>
+
+        <div class="relative inline-block">
+          <button onclick="toggleSampleMenu()" id="sampleMenuBtn"
+            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 transition">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"/></svg>
+            Datasets Ejemplo (USD)
+            <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
+          </button>
+          <div id="sampleMenuDropdown" class="hidden absolute right-0 mt-1.5 w-80 bg-white rounded-xl shadow-xl border border-slate-200 z-50 p-1.5">
+            <button onclick="loadSampleDataset('OFERENTE_A')" class="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 transition">
+              <div class="text-xs font-bold text-slate-900">Oferente A — Edificio Corporativo (USD)</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">5 partidas (Pinturas + Complementos, Acero, Concreto, Limpieza). Esquema (1+%Adm)×(1+%Util) cuadrado al centavo.</div>
+            </button>
+            <div class="border-t border-slate-100 my-1"></div>
+            <button onclick="loadSampleDataset('OFERENTE_B')" class="w-full text-left p-2.5 rounded-lg hover:bg-slate-50 transition">
+              <div class="text-xs font-bold text-amber-800">Oferente B — Caso Fail-Closed (&gt; 0,02 USD)</div>
+              <div class="text-[11px] text-slate-500 mt-0.5">Documento aislado con esquema AIU y discrepancia intencional de $0.16 USD para auditar bloqueo fail-closed.</div>
+            </button>
+          </div>
+        </div>
+
+        <button onclick="openResetModal()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition"
+          title="Elimina todos los documentos, precios, porcentajes y selecciones en memoria">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+          Limpiar sesión
+        </button>
+      </div>
+    </div>
+
+    <!-- BARRA DE PESTAÑAS DE DOCUMENTOS AISLADOS -->
+    <div class="bg-slate-100 border-t border-slate-200">
+      <div class="max-w-7xl mx-auto px-4 sm:px-6 py-1.5 flex items-center justify-between gap-3 overflow-x-auto">
+        <div class="flex items-center gap-1.5 min-w-0" id="docTabsContainer">
+          <!-- Renderizado dinámicamente -->
+        </div>
+        <div class="shrink-0 hidden md:flex items-center gap-1.5 text-[11px] text-slate-500 font-medium">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+          Aislamiento activo: precios, %Desp. e indirectos nunca se cruzan entre pestañas
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- CONTENEDOR PRINCIPAL                                                  -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6" id="mainWorkspace">
+    <!-- Renderizado dinámico según estado del documento aislado activo -->
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- PIE DE PÁGINA TÉCNICO                                                 -->
+  <!-- ===================================================================== -->
+  <footer class="bg-white border-t border-slate-200 py-3 px-4 sm:px-6 text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
+      <div>Recalculador APU — Compra Directa (USD) · Motor Decimal Exacto (`Decimal.js` 40 dígitos significativos)</div>
+      <div>Reglas activas: Sin redondeo intermedio · Tolerancia reconstrucción APU ≤ 0,02 USD · Tolerancia fila control ≤ 0,05 USD</div>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL INTERACTIVO OBLIGATORIO: CONFIRMACIÓN DE CATEGORÍA / FAMILIA    -->
+  <!-- ===================================================================== -->
+  <div id="familyConfirmModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <!-- Cabecera Modal -->
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-start justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2">
+            <span class="px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider bg-amber-400 text-slate-950">
+              Confirmación Obligatoria · Prohibido Recalcular a Ciegas
+            </span>
+          </div>
+          <h3 class="text-base font-bold mt-1" id="familyModalTitle">Confirmación de Alcance por Familia / Categoría</h3>
+          <p class="text-xs text-slate-300 mt-0.5">
+            Verifique exactamente qué partidas y complementos relacionados desea retirar por Compra Directa antes de ejecutar el recálculo.
+          </p>
+        </div>
+        <button onclick="closeFamilyModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <!-- Controles de Alcance (Partidas y Complementos) -->
+      <div class="px-5 py-3 bg-slate-50 border-b border-slate-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-800 bg-white px-3 py-1.5 rounded-lg border border-slate-300 cursor-pointer shadow-2xs">
+            <input type="checkbox" id="modalToggleAllPartidas" onchange="handleModalAllPartidasToggle(this.checked)" class="rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
+            Aplicar a todas las partidas candidatas
+          </label>
+
+          <label class="inline-flex items-center gap-2 text-xs font-semibold text-indigo-900 bg-indigo-50 px-3 py-1.5 rounded-lg border border-indigo-200 cursor-pointer shadow-2xs">
+            <input type="checkbox" id="modalToggleComplements" onchange="handleModalComplementsToggle(this.checked)" class="rounded border-indigo-400 text-indigo-700 focus:ring-indigo-600" />
+            Incluir complementos relacionados (fondos, primers, solventes, thinners, catalizadores)
+          </label>
+        </div>
+        <div class="text-xs font-mono text-slate-600" id="modalSelectionCounter">
+          0 renglones seleccionados
+        </div>
+      </div>
+
+      <!-- Cuerpo Agrupado por Partida -->
+      <div class="flex-1 overflow-y-auto p-5 space-y-4" id="familyModalBody">
+        <!-- Renderizado dinámicamente -->
+      </div>
+
+      <!-- Pie del Modal -->
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="text-xs text-slate-500">
+          Solo los renglones marcados con check serán descontados del P.U. del servicio.
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button onclick="closeFamilyModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition">
+            Cancelar
+          </button>
+          <button onclick="confirmFamilyModalSelection()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition shadow-sm">
+            Confirmar Alcance y Recalcular en USD
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: CARGA MANUAL / PEGADO DE TABLA APU                             -->
+  <!-- ===================================================================== -->
+  <div id="pasteModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-bold">Nuevo Presupuesto APU Aislado / Pegado Rápido</h3>
+          <p class="text-xs text-slate-300 mt-0.5">Cree un documento aislado en blanco o pegue renglones de materiales desde Excel/CSV.</p>
+        </div>
+        <button onclick="closePasteModal()" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Nombre del Oferente / Documento Aislado</label>
+            <input type="text" id="manualDocName" placeholder="Ej. Oferente C — Consorcio Vial" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-slate-900" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Esquema Base de Indirectos del APU</label>
+            <select id="manualDocScheme" class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-slate-900 bg-white">
+              <option value="CASCADA">(1 + %Adm.) × (1 + %Util.)</option>
+              <option value="AIU_SUMA">AIU / %Indirectos propio del APU (1 + %Ind.)</option>
+              <option value="FACTOR_EXPLICITO">Factor explícito leído del APU</option>
+              <option value="DIRECTO">Sin indirectos / directo sobre P.U. (× 1.00)</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3">
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">% Administración</label>
+            <input type="number" step="0.01" id="manualPctAdm" value="12.00" class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">% Utilidad</label>
+            <input type="number" step="0.01" id="manualPctUtil" value="10.00" class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300" />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">% AIU o Factor Explícito</label>
+            <input type="number" step="0.0001" id="manualPctAiuOrFactor" value="22.00" class="w-full px-3 py-2 text-xs font-mono rounded-lg border border-slate-300" />
+          </div>
+        </div>
+
+        <div>
+          <div class="flex items-center justify-between mb-1">
+            <label class="block text-xs font-semibold text-slate-700">
+              Pegar renglones desde Excel / TSV / CSV (Opcional — puede editar todo en la tabla luego)
+            </label>
+            <button onclick="fillPasteExample()" class="text-[11px] font-semibold text-blue-700 hover:underline">
+              Insertar ejemplo de pegado
+            </button>
+          </div>
+          <p class="text-[11px] text-slate-500 mb-1.5">
+            Formato por línea (separado por tabulador o punto y coma <code>;</code>):<br/>
+            <code>CodPartida ; DescPartida ; UndPartida ; CantObra ; PU_PDF ; OtrosDirectos ; DescMaterial ; UndMat ; CantMat ; PctDesp ; CostoUnitMat ; Familia</code>
+          </p>
+          <textarea id="manualPasteArea" rows="6" placeholder="Pegue filas aquí o déjelo vacío para iniciar con una partida editable en blanco..."
+            class="w-full p-3 text-xs font-mono rounded-lg border border-slate-300 focus:outline-none focus:border-slate-900 bg-slate-50"></textarea>
+        </div>
+      </div>
+
+      <div class="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button onclick="closePasteModal()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300">
+          Cancelar
+        </button>
+        <button onclick="createManualDocument()" class="px-4 py-2 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white">
+          Crear Documento Aislado e Ir a Revisión
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: CONFIRMACIÓN DE LIMPIEZA TOTAL DE SESIÓN (SIN confirm())       -->
+  <!-- ===================================================================== -->
+  <div id="resetModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-md w-full overflow-hidden">
+      <div class="p-5">
+        <div class="w-10 h-10 rounded-full bg-rose-100 text-rose-700 flex items-center justify-center mb-3">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+        </div>
+        <h3 class="text-base font-bold text-slate-900">¿Limpiar sesión completa sin arrastres?</h3>
+        <p class="text-xs text-slate-600 mt-1.5 leading-relaxed">
+          Se eliminarán de la memoria del navegador todos los presupuestos cargados, textos extraídos de PDF, precios unitarios, porcentajes de desperdicio, esquemas de indirectos y selecciones activas.
+        </p>
+      </div>
+      <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+        <button onclick="closeResetModal()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300">
+          Cancelar
+        </button>
+        <button onclick="executeSessionReset()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-700 text-white">
+          Sí, Purgar Sesión Completa
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL: VISOR DE TEXTO CRUDO EXTRAÍDO DEL PDF LOCAL                    -->
+  <!-- ===================================================================== -->
+  <div id="rawPdfModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-xl shadow-2xl border border-slate-200 max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+        <div>
+          <h3 class="text-sm font-bold">Texto Crudo Extraído en Navegador (Soporte de Verificación en Hoja)</h3>
+          <p class="text-[11px] text-slate-300">Contraste cualquier cifra, rendimiento, % desperdicio o indirecto contra el documento original.</p>
+        </div>
+        <button onclick="document.getElementById('rawPdfModal').classList.add('hidden')" class="text-slate-400 hover:text-white p-1">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="p-4 flex-1 overflow-y-auto bg-slate-950 text-slate-200 font-mono text-xs whitespace-pre-wrap leading-relaxed" id="rawPdfTextContent"></div>
+    </div>
+  </div>
+
+  <!-- TOAST DE NOTIFICACIONES (REEMPLAZA CUALQUIER alert()) -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- ===================================================================== -->
+  <!-- LÓGICA DE APLICACIÓN, MOTOR DECIMAL Y AUDITORÍA APU                   -->
+  <!-- ===================================================================== -->
+  <script>
+    // Configuración global de Decimal.js: 40 dígitos de precisión para eliminar todo redondeo intermedio
+    Decimal.set({ precision: 40, rounding: Decimal.ROUND_HALF_UP });
+
+    // Configurar worker de PDF.js si está disponible
+    if (window.pdfjsLib) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+    }
+
+    /**
+     * Estado global con AISLAMIENTO ESTRICTO por documento.
+     * Cada entrada en `documents` encapsula sus propias partidas, insumos, esquemas,
+     * estado de verificación y materiales seleccionados sin compartir referencias.
+     */
+    const appState = {
+      documents: [],
+      activeDocId: null,
+      // Estado temporal exclusivo del modal de confirmación por familia
+      familyModalState: {
+        queryLabel: '',
+        candidateMatIds: [],
+        tempSelectedIds: new Set()
+      },
+      // Vista de selección en Paso 2: 'FAMILY' o 'EXACT_LIST'
+      selectionTab: 'FAMILY'
+    };
+
+    // Palabras clave para clasificación automática de complementos (editable por el analista)
+    const COMPLEMENT_KEYWORDS = [
+      'fondo', 'primer', 'imprimante', 'sellador', 'solvente', 'thinner',
+      'diluyente', 'catalizador', 'endurecedor', 'reactivo', 'aditivo',
+      'limpiador', 'electrodo', 'lija', 'masilla'
+    ];
+
+    // =========================================================================
+    // UTILIDADES MATEMÁTICAS DECIMALES (SIN REDONDEO INTERMEDIO)
+    // =========================================================================
+
+    /** Convierte cualquier entrada numérica o string a instancia Decimal segura */
+    function D(val) {
+      if (val instanceof Decimal) return val;
+      if (val === null || val === undefined || val === '') return new Decimal(0);
+      const cleaned = String(val).trim().replace(/,/g, '.').replace(/[^0-9.\-]/g, '');
+      if (!cleaned || cleaned === '-' || cleaned === '.') return new Decimal(0);
+      try {
+        return new Decimal(cleaned);
+      } catch (e) {
+        return new Decimal(0);
+      }
+    }
+
+    /** Formatea un Decimal a moneda USD con 2 decimales para visualización */
+    function fmtUSD(decVal) {
+      return D(decVal).toDecimalPlaces(2, Decimal.ROUND_HALF_UP).toFixed(2);
+    }
+
+    /** Formatea un Decimal mostrando hasta N decimales exactos sin ceros superfluos al final (mínimo minDec) */
+    function fmtExact(decVal, maxDec = 6, minDec = 2) {
+      const d = D(decVal).toDecimalPlaces(maxDec, Decimal.ROUND_HALF_UP);
+      let s = d.toFixed(maxDec);
+      while (s.includes('.') && s.endsWith('0') && (s.length - s.indexOf('.') - 1) > minDec) {
+        s = s.slice(0, -1);
+      }
+      return s;
+    }
+
+    /** Genera ID único local */
+    function uid(prefix = 'id') {
+      return prefix + '_' + Math.random().toString(36).substring(2, 9) + '_' + Date.now().toString(36);
+    }
+
+    /** Detecta si una descripción corresponde a un complemento relacionado */
+    function detectComplement(desc) {
+      const lower = String(desc || '').toLowerCase();
+      return COMPLEMENT_KEYWORDS.some(k => lower.includes(k));
+    }
+
+    /** Detecta familia sugerida según texto del material */
+    function inferFamily(desc) {
+      const lower = String(desc || '').toLowerCase();
+      if (/pintura|caucho|esmalte|ep[oó]xic|poliuretano|fondo|primer|thinner|solvente|catalizador|barniz|sellador/.test(lower)) return 'Pinturas';
+      if (/acero|perfil|tubular|cabilla|malla|electrodo|plancha|viga|ipn|astm/.test(lower)) return 'Acero y Metálicos';
+      if (/cemento|concreto|piedra|arena|aditivo|mortero/.test(lower)) return 'Concreto y Agregados';
+      if (/manto|asf[aá]ltic|impermeab|acrilic/.test(lower)) return 'Impermeabilización';
+      if (/cable|tuber[ií]a|breaker|tablero|pvc|emt/.test(lower)) return 'Eléctricos y Tuberías';
+      return 'General';
+    }
+
+    // =========================================================================
+    // MOTOR DE ESQUEMA DE INDIRECTOS Y RECONSTRUCCIÓN APU (FAIL-CLOSED)
+    // =========================================================================
+
+    /**
+     * Obtiene el factor exacto de indirectos (sin redondeo intermedio)
+     * respetando si la partida hereda el esquema del documento o tiene esquema propio.
+     */
+    function getPartidaFactorInfo(doc, partida) {
+      const useCustom = partida.schemeMode && partida.schemeMode !== 'INHERIT';
+      const scheme = useCustom ? partida.schemeMode : doc.scheme;
+      const pctAdm = D(useCustom ? partida.pctAdm : doc.pctAdm);
+      const pctUtil = D(useCustom ? partida.pctUtil : doc.pctUtil);
+      const pctAiu = D(useCustom ? partida.pctAiu : doc.pctAiu);
+      const explicitFactor = D(useCustom ? partida.explicitFactor : doc.explicitFactor);
+
+      let factor = new Decimal(1);
+      let label = '';
+      let excelFormulaExpr = '1';
+
+      if (scheme === 'CASCADA') {
+        const fAdm = new Decimal(1).plus(pctAdm.div(100));
+        const fUtil = new Decimal(1).plus(pctUtil.div(100));
+        factor = fAdm.mul(fUtil); // Sin redondear
+        label = `(1 + ${fmtExact(pctAdm, 2, 2)}% Adm.) × (1 + ${fmtExact(pctUtil, 2, 2)}% Util.) = ${fmtExact(fAdm, 4, 2)} × ${fmtExact(fUtil, 4, 2)} = ${fmtExact(factor, 6, 4)}`;
+        excelFormulaExpr = `(1+${pctAdm.div(100).toString()})*(1+${pctUtil.div(100).toString()})`;
+      } else if (scheme === 'AIU_SUMA') {
+        factor = new Decimal(1).plus(pctAiu.div(100));
+        label = `(1 + ${fmtExact(pctAiu, 2, 2)}% AIU/Ind.) = ${fmtExact(factor, 6, 4)}`;
+        excelFormulaExpr = `(1+${pctAiu.div(100).toString()})`;
+      } else if (scheme === 'FACTOR_EXPLICITO') {
+        factor = explicitFactor.gt(0) ? explicitFactor : new Decimal(1);
+        label = `Factor explícito APU = ${fmtExact(factor, 6, 4)}`;
+        excelFormulaExpr = `${factor.toString()}`;
+      } else {
+        // DIRECTO
+        factor = new Decimal(1);
+        label = `Directo sobre P.U. (sin indirectos adicionales) = 1.0000`;
+        excelFormulaExpr = `1`;
+      }
+
+      return { scheme, factor, label, excelFormulaExpr, pctAdm, pctUtil, pctAiu, explicitFactor };
+    }
+
+    /**
+     * Audita una partida individual:
+     * 1) Reconstruye el P.U. desde sus materiales + otros costos directos multiplicado por Factor_Ind.
+     * 2) Verifica discrepancia contra P.U. declarado en PDF (umbral estricto fail-closed: 0.02 USD).
+     * 3) Calcula el descuento por compra directa de los materiales seleccionados sin redondeo intermedio.
+     */
+    function auditAndCalculatePartida(doc, partida) {
+      const factorInfo = getPartidaFactorInfo(doc, partida);
+      const factorInd = factorInfo.factor;
+      const puAntes = D(partida.puPdf).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const cantObra = D(partida.cantObra);
+      const otrosDirectos = D(partida.otrosDirectos);
+
+      let sumMatDirecto = new Decimal(0);
+      let descPuTotal = new Decimal(0);
+      const evaluatedMaterials = [];
+      const retiredMaterials = [];
+
+      for (const mat of partida.materials) {
+        const costoMat = D(mat.costoUnit);
+        const cantMat = D(mat.cantMat);
+        const pctDesp = D(mat.pctDesp);
+        const factorDesp = new Decimal(1).plus(pctDesp.div(100));
+
+        // Base_Mat = Costo_Mat × Cant_Mat × (1 + Pct_Desp) -> SIN REDONDEAR
+        const baseMat = costoMat.mul(cantMat).mul(factorDesp);
+        sumMatDirecto = sumMatDirecto.plus(baseMat);
+
+        // Aporte con indirectos sin redondear y redondeado a 2 decimales según regla
+        const rawWithInd = baseMat.mul(factorInd);
+        const descPuRenglon = rawWithInd.toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+        const isSelected = doc.selectedMatIds.includes(mat.id);
+
+        if (isSelected) {
+          descPuTotal = descPuTotal.plus(descPuRenglon);
+        }
+
+        const evalMat = {
+          ...mat,
+          costoMat,
+          cantMat,
+          pctDesp,
+          factorDesp,
+          baseMat,
+          rawWithInd,
+          descPuRenglon,
+          isSelected
+        };
+
+        evaluatedMaterials.push(evalMat);
+        if (isSelected) retiredMaterials.push(evalMat);
+      }
+
+      // Costo directo total reconstruido y P.U. reconstruido
+      const totalCostoDirecto = sumMatDirecto.plus(otrosDirectos);
+      const puReconstruido = totalCostoDirecto.mul(factorInd).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const diffReconstruccion = puAntes.minus(puReconstruido).abs();
+      const exceedsTolerance = diffReconstruccion.gt(new Decimal('0.02'));
+
+      // Cálculo Antes vs Después de Compra Directa
+      const hasRetired = retiredMaterials.length > 0;
+      const descPu = hasRetired ? descPuTotal : new Decimal(0);
+      const puDespues = puAntes.minus(descPu);
+
+      const subAntes = cantObra.mul(puAntes).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const subDespues = cantObra.mul(puDespues).toDecimalPlaces(2, Decimal.ROUND_HALF_UP);
+      const ahorroServicio = subAntes.minus(subDespues);
+
+      return {
+        partida,
+        factorInfo,
+        puAntes,
+        cantObra,
+        otrosDirectos,
+        sumMatDirecto,
+        totalCostoDirecto,
+        puReconstruido,
+        diffReconstruccion,
+        exceedsTolerance,
+        isVerified: Boolean(partida.verified) && !exceedsTolerance,
+        evaluatedMaterials,
+        retiredMaterials,
+        hasRetired,
+        descPu,
+        puDespues,
+        subAntes,
+        subDespues,
+        ahorroServicio
+      };
+    }
+
+    /**
+     * Evalúa el presupuesto aislado completo: estado fail-closed y fila de control obligatoria.
+     */
+    function evaluateDocument(doc) {
+      const rows = doc.partidas.map(p => auditAndCalculatePartida(doc, p));
+
+      let unverifiedCount = 0;
+      let discrepancyCount = 0;
+      let subtotalAntes = new Decimal(0);
+      let subtotalDespues = new Decimal(0);
+      let sumAhorroIndividual = new Decimal(0);
+      let sumCantPorDescPu = new Decimal(0);
+
+      for (const r of rows) {
+        if (r.exceedsTolerance) discrepancyCount++;
+        if (!r.partida.verified) unverifiedCount++;
+
+        subtotalAntes = subtotalAntes.plus(r.subAntes);
+        subtotalDespues = subtotalDespues.plus(r.subDespues);
+        sumAhorroIndividual = sumAhorroIndividual.plus(r.ahorroServicio);
+        sumCantPorDescPu = sumCantPorDescPu.plus(r.cantObra.mul(r.descPu));
+      }
+
+      const descuentoEnServicio = subtotalAntes.minus(subtotalDespues);
+      // Verificación cruzada entre (Subtotal antes - Subtotal después) y ∑(Cant_Obra × Desc_PU)
+      const controlDiff = descuentoEnServicio.minus(sumCantPorDescPu).abs();
+      const controlError = controlDiff.gt(new Decimal('0.05'));
+
+      // Modo FAIL-CLOSED: bloquea cierre final si no hay partidas, falta verificación o alguna supera 0.02 USD
+      const isFailClosed = doc.partidas.length === 0 || unverifiedCount > 0 || discrepancyCount > 0;
+
+      return {
+        rows,
+        unverifiedCount,
+        discrepancyCount,
+        isFailClosed,
+        subtotalAntes,
+        subtotalDespues,
+        descuentoEnServicio,
+        sumCantPorDescPu,
+        controlDiff,
+        controlError
+      };
+    }
+
+    // =========================================================================
+    // DATASETS DE EJEMPLO EN USD (AISLADOS)
+    // =========================================================================
+
+    function buildSampleDocument(type) {
+      if (type === 'OFERENTE_B') {
+        return {
+          id: uid('doc'),
+          name: 'Oferente B — Contratista Industrial (Fail-Closed)',
+          sourceType: 'DATASET EJEMPLO',
+          rawText: 'PRESUPUESTO OFERENTE B (USD)\nEsquema AIU Total: 21.00%\nPartida OB-01: Pintura epóxica sanitaria en muros - Cant: 410 m2 - P.U. Declarado en PDF: $12.65 USD\nNota de auditoría: El desglose suma $10.3224 directos × 1.21 = $12.49 USD (Discrepancia $0.16 > $0.02 USD).',
+          scheme: 'AIU_SUMA',
+          pctAdm: '11.00',
+          pctUtil: '10.00',
+          pctAiu: '21.00',
+          explicitFactor: '1.2100',
+          noteBloqueB: 'Valores tomados exclusivamente de la hoja APU del Oferente B sin mezclar tasas ni desperdicios de otros turnos.',
+          selectedMatIds: [],
+          partidas: [
+            {
+              id: uid('part'),
+              code: 'OB-01',
+              desc: 'Pintura epóxica grado sanitario en muros de laboratorio',
+              unit: 'm2',
+              cantObra: '410.00',
+              puPdf: '12.65', // Discrepancia intencional vs 12.49 reconstruido ($0.16 > $0.02)
+              otrosDirectos: '4.8000',
+              schemeMode: 'INHERIT',
+              pctAdm: '11.00',
+              pctUtil: '10.00',
+              pctAiu: '21.00',
+              explicitFactor: '1.2100',
+              verified: false,
+              materials: [
+                { id: uid('mat'), desc: 'Pintura epóxica sanitaria bicomponente A+B', unit: 'gal', cantMat: '0.0900', pctDesp: '6.00', costoUnit: '52.00', family: 'Pinturas', isComplement: false },
+                { id: uid('mat'), desc: 'Solvente epóxico industrial para dilución y limpieza', unit: 'lt', cantMat: '0.0800', pctDesp: '8.00', costoUnit: '6.50', family: 'Pinturas', isComplement: true }
+              ]
+            },
+            {
+              id: uid('part'),
+              code: 'OB-02',
+              desc: 'Suministro y vaciado de losa industrial concreto f\'c=280 kg/cm2',
+              unit: 'm3',
+              cantObra: '60.00',
+              puPdf: '187.55', // 155.00 * 1.21 = 187.55 exacto
+              otrosDirectos: '76.1500',
+              schemeMode: 'INHERIT',
+              pctAdm: '11.00',
+              pctUtil: '10.00',
+              pctAiu: '21.00',
+              explicitFactor: '1.2100',
+              verified: true,
+              materials: [
+                { id: uid('mat'), desc: 'Cemento Portland Tipo I saco 42.5kg', unit: 'saco', cantMat: '9.0000', pctDesp: '2.50', costoUnit: '8.5528', family: 'Concreto y Agregados', isComplement: false }
+              ]
+            }
+          ]
+        };
+      }
+
+      // OFERENTE A por defecto: 5 partidas completas en USD cuadradas al centavo
+      return {
+        id: uid('doc'),
+        name: 'Oferente A — Edificio Corporativo (USD)',
+        sourceType: 'DATASET EJEMPLO',
+        rawText: 'OFERTA ECONÓMICA Y ANÁLISIS DE PRECIOS UNITARIOS (USD) — OFERENTE A\nMoneda: USD | Esquema Indirectos: (1 + 12.00% Adm.) × (1 + 10.00% Util.) = 1.2320\nIncluye desglose completo de materiales, % de desperdicio por renglón, mano de obra y equipos.',
+        scheme: 'CASCADA',
+        pctAdm: '12.00',
+        pctUtil: '10.00',
+        pctAiu: '22.00',
+        explicitFactor: '1.2320',
+        noteBloqueB: 'Se retiran únicamente los insumos seleccionados para suministro directo por el propietario, conservando intactos mano de obra, herramientas, equipos y costos indirectos del resto de la partida.',
+        selectedMatIds: [],
+        partidas: [
+          {
+            id: uid('part'),
+            code: 'E-411.01',
+            desc: 'Pintura de caucho interior Clase A en paredes y tabiques (2 manos)',
+            unit: 'm2',
+            cantObra: '850.00',
+            puPdf: '7.92', // Reconstruido: (1.9992 + 0.87885 + 0.0972 + 3.45) * 1.232 = 7.915908 -> 7.92
+            otrosDirectos: '3.4500',
+            schemeMode: 'INHERIT',
+            pctAdm: '12.00',
+            pctUtil: '10.00',
+            pctAiu: '22.00',
+            explicitFactor: '1.2320',
+            verified: true,
+            materials: [
+              { id: uid('mat'), desc: 'Pintura de caucho interior Clase A blanco mate', unit: 'gal', cantMat: '0.0850', pctDesp: '5.00', costoUnit: '22.40', family: 'Pinturas', isComplement: false },
+              { id: uid('mat'), desc: 'Fondo antialcalino acrílico sellador de paredes', unit: 'gal', cantMat: '0.0450', pctDesp: '5.00', costoUnit: '18.60', family: 'Pinturas', isComplement: true },
+              { id: uid('mat'), desc: 'Solvente mineral / limpiador de preparación', unit: 'lt', cantMat: '0.0200', pctDesp: '8.00', costoUnit: '4.50', family: 'Pinturas', isComplement: true }
+            ]
+          },
+          {
+            id: uid('part'),
+            code: 'E-411.02',
+            desc: 'Aplicación de esmalte poliuretano sobre estructura metálica expuesta',
+            unit: 'm2',
+            cantObra: '320.00',
+            puPdf: '16.93', // Reconstruido: (3.6915 + 1.46055 + 2.4168 + 0.3762 + 5.80) * 1.232 = 16.9339 -> 16.93
+            otrosDirectos: '5.8000',
+            schemeMode: 'INHERIT',
+            pctAdm: '12.00',
+            pctUtil: '10.00',
+            pctAiu: '22.00',
+            explicitFactor: '1.2320',
+            verified: true,
+            materials: [
+              { id: uid('mat'), desc: 'Esmalte poliuretano alifático brillante tráfico pesado', unit: 'gal', cantMat: '0.0750', pctDesp: '7.00', costoUnit: '46.00', family: 'Pinturas', isComplement: false },
+              { id: uid('mat'), desc: 'Catalizador isocianato alifático para poliuretano', unit: 'lt', cantMat: '0.0700', pctDesp: '7.00', costoUnit: '19.50', family: 'Pinturas', isComplement: true },
+              { id: uid('mat'), desc: 'Primer epóxico anticorrosivo bicomponente', unit: 'gal', cantMat: '0.0600', pctDesp: '6.00', costoUnit: '38.00', family: 'Pinturas', isComplement: true },
+              { id: uid('mat'), desc: 'Thinner acrílico grado industrial', unit: 'lt', cantMat: '0.0900', pctDesp: '10.00', costoUnit: '3.80', family: 'Pinturas', isComplement: true }
+            ]
+          },
+          {
+            id: uid('part'),
+            code: 'E-321.05',
+            desc: 'Suministro, fabricación y montaje de perfilería tubular acero ASTM A500',
+            unit: 'kg',
+            cantObra: '4200.00',
+            puPdf: '4.36', // Reconstruido: (1.782 + 0.1386 + 0.16464 + 1.45) * 1.232 = 4.3554 -> 4.36
+            otrosDirectos: '1.4500',
+            schemeMode: 'INHERIT',
+            pctAdm: '12.00',
+            pctUtil: '10.00',
+            pctAiu: '22.00',
+            explicitFactor: '1.2320',
+            verified: true,
+            materials: [
+              { id: uid('mat'), desc: 'Perfil tubular estructural acero ASTM A500 Grado C', unit: 'kg', cantMat: '1.0000', pctDesp: '8.00', costoUnit: '1.65', family: 'Acero y Metálicos', isComplement: false },
+              { id: uid('mat'), desc: 'Fondo anticorrosivo alquídico de protección en taller', unit: 'gal', cantMat: '0.0060', pctDesp: '10.00', costoUnit: '21.00', family: 'Pinturas', isComplement: true },
+              { id: uid('mat'), desc: 'Electrodo revestido E-7018 1/8"', unit: 'kg', cantMat: '0.0350', pctDesp: '12.00', costoUnit: '4.20', family: 'Acero y Metálicos', isComplement: true }
+            ]
+          },
+          {
+            id: uid('part'),
+            code: 'E-211.03',
+            desc: 'Concreto elaborado en obra f\'c = 250 kg/cm² en columnas y vigas',
+            unit: 'm3',
+            cantObra: '95.00',
+            puPdf: '198.88', // Reconstruido: (77.9195 + 24.99 + 10.3168 + 48.20) * 1.232 = 198.8772 -> 198.88
+            otrosDirectos: '48.2000',
+            schemeMode: 'INHERIT',
+            pctAdm: '12.00',
+            pctUtil: '10.00',
+            pctAiu: '22.00',
+            explicitFactor: '1.2320',
+            verified: true,
+            materials: [
+              { id: uid('mat'), desc: 'Cemento Portland Tipo I (Saco 42.5 kg)', unit: 'saco', cantMat: '8.5000', pctDesp: '3.00', costoUnit: '8.90', family: 'Concreto y Agregados', isComplement: false },
+              { id: uid('mat'), desc: 'Piedra picada lavada T.M. 3/4"', unit: 'm3', cantMat: '0.8500', pctDesp: '5.00', costoUnit: '28.00', family: 'Concreto y Agregados', isComplement: false },
+              { id: uid('mat'), desc: 'Aditivo superplastificante reductor de agua', unit: 'lt', cantMat: '3.2000', pctDesp: '4.00', costoUnit: '3.10', family: 'Concreto y Agregados', isComplement: true }
+            ]
+          },
+          {
+            id: uid('part'),
+            code: 'E-801.01',
+            desc: 'Limpieza continua de obra y bote certificado de escombros',
+            unit: 'glb',
+            cantObra: '1.00',
+            puPdf: '1786.40', // 1450 * 1.232 = 1786.40 (Partida sin materiales para demostrar "No aplica / Sin cambios")
+            otrosDirectos: '1450.0000',
+            schemeMode: 'INHERIT',
+            pctAdm: '12.00',
+            pctUtil: '10.00',
+            pctAiu: '22.00',
+            explicitFactor: '1.2320',
+            verified: true,
+            materials: []
+          }
+        ]
+      };
+    }
+
+    function loadSampleDataset(type) {
+      document.getElementById('sampleMenuDropdown').classList.add('hidden');
+      const newDoc = buildSampleDocument(type);
+      appState.documents.push(newDoc);
+      appState.activeDocId = newDoc.id;
+      renderAll();
+      showToast(`Documento aislado "${newDoc.name}" cargado en USD.`, 'info');
+    }
+
+    function toggleSampleMenu() {
+      const menu = document.getElementById('sampleMenuDropdown');
+      menu.classList.toggle('hidden');
+    }
+
+    // Cerrar menú desplegable al hacer clic fuera
+    document.addEventListener('click', (e) => {
+      const btn = document.getElementById('sampleMenuBtn');
+      const menu = document.getElementById('sampleMenuDropdown');
+      if (btn && menu && !btn.contains(e.target) && !menu.contains(e.target)) {
+        menu.classList.add('hidden');
+      }
+    });
+
+    // =========================================================================
+    // EXTRACCIÓN 100% EN NAVEGADOR DE PDFs (PDF.JS + PARSER HEURÍSTICO LOCAL)
+    // =========================================================================
+
+    document.getElementById('pdfFileInput').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+
+      for (const file of files) {
+        try {
+          showToast(`Extrayendo localmente "${file.name}"...`, 'info');
+          const arrayBuffer = await file.arrayBuffer();
+          const extractedText = await extractPdfTextInBrowser(arrayBuffer);
+          const parsedDoc = parseExtractedPdfTextToIsolatedDoc(file.name, extractedText);
+          appState.documents.push(parsedDoc);
+          appState.activeDocId = parsedDoc.id;
+          showToast(`"${file.name}" cargado en modo BORRADOR — VERIFICAR EN HOJA.`, 'warning');
+        } catch (err) {
+          console.error('Error leyendo PDF:', err);
+          // Aun si el PDF está escaneado o encriptado, creamos el contenedor aislado en modo fail-closed
+          const fallbackDoc = {
+            id: uid('doc'),
+            name: file.name.replace(/\.pdf$/i, ''),
+            sourceType: 'PDF LOCAL (REVISIÓN MANUAL)',
+            rawText: 'No se detectó capa de texto seleccionable en el PDF (posible imagen escaneada). Ingrese o verifique los valores directamente en la tabla de auditoría.',
+            scheme: 'CASCADA',
+            pctAdm: '12.00',
+            pctUtil: '10.00',
+            pctAiu: '22.00',
+            explicitFactor: '1.0000',
+            noteBloqueB: 'Datos verificados manualmente contra hoja física/PDF del oferente.',
+            selectedMatIds: [],
+            partidas: [createBlankPartida('P-01')]
+          };
+          appState.documents.push(fallbackDoc);
+          appState.activeDocId = fallbackDoc.id;
+          showToast(`PDF sin texto plano; se abrió hoja aislada editable en modo BORRADOR.`, 'warning');
+        }
+      }
+      e.target.value = '';
+      renderAll();
+    });
+
+    async function extractPdfTextInBrowser(arrayBuffer) {
+      if (!window.pdfjsLib) throw new Error('PDF.js no disponible');
+      const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      let fullText = '';
+
+      for (let pageNum = 1; pageNum <= pdf.numPages; pageNum++) {
+        const page = await pdf.getPage(pageNum);
+        const content = await page.getTextContent();
+        // Agrupar fragmentos por coordenada Y aproximada para reconstruir renglones tabulares
+        const rowsMap = new Map();
+        for (const item of content.items) {
+          const y = Math.round(item.transform[5] / 3) * 3;
+          if (!rowsMap.has(y)) rowsMap.set(y, []);
+          rowsMap.get(y).push({ x: item.transform[4], str: item.str });
+        }
+        const sortedY = Array.from(rowsMap.keys()).sort((a, b) => b - a);
+        const lines = sortedY.map(y =>
+          rowsMap.get(y)
+            .sort((a, b) => a.x - b.x)
+            .map(i => i.str)
+            .join('  ')
+            .trim()
+        ).filter(Boolean);
+
+        fullText += `--- PÁGINA ${pageNum} ---\n` + lines.join('\n') + '\n\n';
+      }
+      return fullText;
+    }
+
+    /**
+     * Parser heurístico local para hojas APU en PDF.
+     * Todo PDF entra SIEMPRE con `verified: false` (modo BORRADOR — VERIFICAR EN HOJA).
+     */
+    function parseExtractedPdfTextToIsolatedDoc(fileName, rawText) {
+      const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+
+      // Detectar porcentajes de Administración y Utilidad si aparecen en el texto
+      let pctAdm = '12.00';
+      let pctUtil = '10.00';
+      let pctAiu = '22.00';
+      let scheme = 'CASCADA';
+
+      const admMatch = rawText.match(/administraci[oó]n[^0-9]{0,20}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+      const utilMatch = rawText.match(/utilidad[^0-9]{0,20}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+      const aiuMatch = rawText.match(/\bAIU\b[^0-9]{0,20}(\d{1,2}(?:[.,]\d{1,2})?)\s*%/i);
+
+      if (admMatch) pctAdm = admMatch[1].replace(',', '.');
+      if (utilMatch) pctUtil = utilMatch[1].replace(',', '.');
+      if (aiuMatch && !admMatch) {
+        pctAiu = aiuMatch[1].replace(',', '.');
+        scheme = 'AIU_SUMA';
+      }
+
+      const partidas = [];
+      let currentPartida = null;
+
+      // Expresión para detectar encabezados típicos de partida y filas numéricas de insumos
+      const partidaHeaderRegex = /^([A-Z0-9]{1,4}[-.][A-Z0-9.-]{2,12})\s+(.{6,80}?)\s+(m2|m3|ml|kg|glb|und|pza|pto|saco|gal|lt)\s+(\d+(?:[.,]\d+)?)\s+\$?\s*(\d+(?:[.,]\d+)?)/i;
+      const materialRowRegex = /^(.{5,65}?)\s+(gal|lt|kg|und|saco|m2|m3|ml|pza|cunete)\s+(\d+(?:[.,]\d+)?)\s+(\d{1,2}(?:[.,]\d+)?)\s*%?\s+\$?\s*(\d+(?:[.,]\d+)?)/i;
+
+      for (const line of lines) {
+        const pMatch = line.match(partidaHeaderRegex);
+        if (pMatch) {
+          currentPartida = {
+            id: uid('part'),
+            code: pMatch[1].toUpperCase(),
+            desc: pMatch[2].trim(),
+            unit: pMatch[3].toLowerCase(),
+            cantObra: pMatch[4].replace(',', '.'),
+            puPdf: pMatch[5].replace(',', '.'),
+            otrosDirectos: '0.0000',
+            schemeMode: 'INHERIT',
+            pctAdm,
+            pctUtil,
+            pctAiu,
+            explicitFactor: '1.0000',
+            verified: false, // Obligatorio revisar en hoja antes de cerrar
+            materials: []
+          };
+          partidas.push(currentPartida);
+          continue;
+        }
+
+        const mMatch = line.match(materialRowRegex);
+        if (mMatch) {
+          if (!currentPartida) {
+            currentPartida = createBlankPartida('P-PDF-01');
+            partidas.push(currentPartida);
+          }
+          const desc = mMatch[1].trim();
+          currentPartida.materials.push({
+            id: uid('mat'),
+            desc,
+            unit: mMatch[2].toLowerCase(),
+            cantMat: mMatch[3].replace(',', '.'),
+            pctDesp: mMatch[4].replace(',', '.'),
+            costoUnit: mMatch[5].replace(',', '.'),
+            family: inferFamily(desc),
+            isComplement: detectComplement(desc)
+          });
+        }
+      }
+
+      if (partidas.length === 0) {
+        partidas.push(createBlankPartida('P-PDF-01'));
+      }
+
+      return {
+        id: uid('doc'),
+        name: fileName.replace(/\.pdf$/i, ''),
+        sourceType: 'PDF EXTRAÍDO EN NAVEGADOR',
+        rawText: rawText || 'Documento PDF procesado.',
+        scheme,
+        pctAdm,
+        pctUtil,
+        pctAiu,
+        explicitFactor: '1.0000',
+        noteBloqueB: 'Valores auditados y verificados en hoja contra el PDF original del oferente.',
+        selectedMatIds: [],
+        partidas
+      };
+    }
+
+    function createBlankPartida(code = 'P-01') {
+      return {
+        id: uid('part'),
+        code,
+        desc: 'Descripción de partida a verificar en hoja APU',
+        unit: 'm2',
+        cantObra: '100.00',
+        puPdf: '0.00',
+        otrosDirectos: '0.0000',
+        schemeMode: 'INHERIT',
+        pctAdm: '12.00',
+        pctUtil: '10.00',
+        pctAiu: '22.00',
+        explicitFactor: '1.0000',
+        verified: false,
+        materials: [
+          {
+            id: uid('mat'),
+            desc: 'Material principal del APU',
+            unit: 'und',
+            cantMat: '1.0000',
+            pctDesp: '5.00',
+            costoUnit: '0.00',
+            family: 'General',
+            isComplement: false
+          }
+        ]
+      };
+    }
+
+    // =========================================================================
+    // CARGA MANUAL Y PEGADO DESDE EXCEL / TSV / CSV
+    // =========================================================================
+
+    function openPasteModal() {
+      document.getElementById('manualDocName').value = `Oferente ${appState.documents.length + 1} — APU Manual`;
+      document.getElementById('manualPasteArea').value = '';
+      document.getElementById('pasteModal').classList.remove('hidden');
+    }
+
+    function closePasteModal() {
+      document.getElementById('pasteModal').classList.add('hidden');
+    }
+
+    function fillPasteExample() {
+      const sample = [
+        'C-101 ; Pintura acrílica exterior fachada ; m2 ; 540.00 ; 9.57 ; 3.8500 ; Pintura acrílica elastomérica fachada ; gal ; 0.0950 ; 6.00 ; 28.50 ; Pinturas',
+        'C-101 ; Pintura acrílica exterior fachada ; m2 ; 540.00 ; 9.57 ; 3.8500 ; Sellador antialcalino exterior ; gal ; 0.0500 ; 5.00 ; 19.95 ; Pinturas',
+        'C-102 ; Acero de refuerzo fy=4200 kg/cm2 ; kg ; 1800.00 ; 2.40 ; 0.6500 ; Cabilla corrugada acero Grado 60 ; kg ; 1.0000 ; 7.00 ; 1.2130 ; Acero y Metálicos'
+      ].join('\n');
+      document.getElementById('manualPasteArea').value = sample;
+    }
+
+    function createManualDocument() {
+      const name = document.getElementById('manualDocName').value.trim() || `Presupuesto Manual ${appState.documents.length + 1}`;
+      const scheme = document.getElementById('manualDocScheme').value;
+      const pctAdm = document.getElementById('manualPctAdm').value || '12.00';
+      const pctUtil = document.getElementById('manualPctUtil').value || '10.00';
+      const aiuOrFactor = document.getElementById('manualPctAiuOrFactor').value || '22.00';
+      const rawPaste = document.getElementById('manualPasteArea').value.trim();
+
+      const partidasMap = new Map();
+
+      if (rawPaste) {
+        const lines = rawPaste.split('\n').map(l => l.trim()).filter(Boolean);
+        for (const line of lines) {
+          const cols = line.includes('\t') ? line.split('\t') : line.split(';');
+          const c = cols.map(x => x.trim());
+          if (c.length < 5) continue;
+
+          const pCode = c[0] || 'P-01';
+          if (!partidasMap.has(pCode)) {
+            partidasMap.set(pCode, {
+              id: uid('part'),
+              code: pCode,
+              desc: c[1] || 'Partida importada',
+              unit: c[2] || 'und',
+              cantObra: (c[3] || '1').replace(',', '.'),
+              puPdf: (c[4] || '0').replace(',', '.'),
+              otrosDirectos: (c[5] || '0').replace(',', '.'),
+              schemeMode: 'INHERIT',
+              pctAdm,
+              pctUtil,
+              pctAiu: aiuOrFactor,
+              explicitFactor: scheme === 'FACTOR_EXPLICITO' ? aiuOrFactor : '1.0000',
+              verified: false,
+              materials: []
+            });
+          }
+
+          if (c[6]) {
+            const matDesc = c[6];
+            partidasMap.get(pCode).materials.push({
+              id: uid('mat'),
+              desc: matDesc,
+              unit: c[7] || 'und',
+              cantMat: (c[8] || '1').replace(',', '.'),
+              pctDesp: (c[9] || '0').replace(',', '.'),
+              costoUnit: (c[10] || '0').replace(',', '.'),
+              family: c[11] || inferFamily(matDesc),
+              isComplement: detectComplement(matDesc)
+            });
+          }
+        }
+      }
+
+      const partidas = partidasMap.size > 0 ? Array.from(partidasMap.values()) : [createBlankPartida('P-01')];
+
+      const newDoc = {
+        id: uid('doc'),
+        name,
+        sourceType: 'CARGA MANUAL / TABLA',
+        rawText: rawPaste || 'Documento creado manualmente en navegador.',
+        scheme,
+        pctAdm,
+        pctUtil,
+        pctAiu: aiuOrFactor,
+        explicitFactor: scheme === 'FACTOR_EXPLICITO' ? aiuOrFactor : '1.0000',
+        noteBloqueB: 'Valores verificados en hoja APU del oferente sin redondeos intermedios.',
+        selectedMatIds: [],
+        partidas
+      };
+
+      appState.documents.push(newDoc);
+      appState.activeDocId = newDoc.id;
+      closePasteModal();
+      renderAll();
+      showToast(`Documento aislado "${name}" creado. Revise y verifique la hoja antes de cerrar.`, 'info');
+    }
+
+    // =========================================================================
+    // GESTIÓN DE DOCUMENTOS AISLADOS Y LIMPIEZA DE SESIÓN
+    // =========================================================================
+
+    function getActiveDoc() {
+      return appState.documents.find(d => d.id === appState.activeDocId) || null;
+    }
+
+    function switchActiveDoc(docId) {
+      appState.activeDocId = docId;
+      renderAll();
+    }
+
+    function removeDocument(docId, event) {
+      if (event) event.stopPropagation();
+      appState.documents = appState.documents.filter(d => d.id !== docId);
+      if (appState.activeDocId === docId) {
+        appState.activeDocId = appState.documents.length ? appState.documents[0].id : null;
+      }
+      renderAll();
+      showToast('Documento cerrado y aislado de memoria.', 'info');
+    }
+
+    function openResetModal() {
+      document.getElementById('resetModal').classList.remove('hidden');
+    }
+
+    function closeResetModal() {
+      document.getElementById('resetModal').classList.add('hidden');
+    }
+
+    function executeSessionReset() {
+      appState.documents = [];
+      appState.activeDocId = null;
+      appState.familyModalState = { queryLabel: '', candidateMatIds: [], tempSelectedIds: new Set() };
+      closeResetModal();
+      renderAll();
+      showToast('Sesión purgada al 100%. Cero arrastres en memoria.', 'success');
+    }
+
+    // =========================================================================
+    // EDICIÓN EN VIVO DE LA HOJA APU (PASO 1 OBLIGATORIO)
+    // =========================================================================
+
+    function updateDocField(field, value) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      doc[field] = value;
+      renderAll();
+    }
+
+    function updatePartidaField(partidaId, field, value) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const p = doc.partidas.find(x => x.id === partidaId);
+      if (!p) return;
+      p[field] = value;
+      renderAll();
+    }
+
+    function updateMaterialField(partidaId, matId, field, value) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const p = doc.partidas.find(x => x.id === partidaId);
+      if (!p) return;
+      const m = p.materials.find(x => x.id === matId);
+      if (!m) return;
+      m[field] = value;
+      renderAll();
+    }
+
+    function addPartidaToActiveDoc() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const idx = doc.partidas.length + 1;
+      doc.partidas.push(createBlankPartida(`P-0${idx}`));
+      renderAll();
+    }
+
+    function deletePartidaFromActiveDoc(partidaId) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const p = doc.partidas.find(x => x.id === partidaId);
+      if (p) {
+        const matIds = new Set(p.materials.map(m => m.id));
+        doc.selectedMatIds = doc.selectedMatIds.filter(id => !matIds.has(id));
+      }
+      doc.partidas = doc.partidas.filter(x => x.id !== partidaId);
+      renderAll();
+    }
+
+    function addMaterialToPartida(partidaId) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const p = doc.partidas.find(x => x.id === partidaId);
+      if (!p) return;
+      p.materials.push({
+        id: uid('mat'),
+        desc: 'Nuevo insumo / material',
+        unit: 'und',
+        cantMat: '1.0000',
+        pctDesp: '5.00',
+        costoUnit: '10.00',
+        family: 'General',
+        isComplement: false
+      });
+      // Al alterar desglose se exige re-verificar la partida
+      p.verified = false;
+      renderAll();
+    }
+
+    function deleteMaterialFromPartida(partidaId, matId) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const p = doc.partidas.find(x => x.id === partidaId);
+      if (!p) return;
+      p.materials = p.materials.filter(m => m.id !== matId);
+      doc.selectedMatIds = doc.selectedMatIds.filter(id => id !== matId);
+      renderAll();
+    }
+
+    /** Ajusta automáticamente "Otros Costos Directos" o "P.U. PDF" solo cuando el analista lo solicita o verifica */
+    function verifyAllValidPartidas() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const evalDoc = evaluateDocument(doc);
+      let verifiedNow = 0;
+      let blockedNow = 0;
+
+      for (const r of evalDoc.rows) {
+        if (!r.exceedsTolerance) {
+          r.partida.verified = true;
+          verifiedNow++;
+        } else {
+          r.partida.verified = false;
+          blockedNow++;
+        }
+      }
+      renderAll();
+      if (blockedNow > 0) {
+        showToast(`${verifiedNow} partida(s) verificadas. ${blockedNow} bloqueada(s) por discrepancia > 0,02 USD.`, 'warning');
+      } else {
+        showToast(`Todas las partidas (${verifiedNow}) fueron verificadas en hoja (Δ ≤ 0,02 USD).`, 'success');
+      }
+    }
+
+    function openRawPdfModal() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      document.getElementById('rawPdfTextContent').textContent = doc.rawText || 'Sin texto crudo registrado.';
+      document.getElementById('rawPdfModal').classList.remove('hidden');
+    }
+
+    // =========================================================================
+    // PASO 2: FLUJO INTERACTIVO OBLIGATORIO DE SELECCIÓN (FAMILIAS Y LISTA CERRADA)
+    // =========================================================================
+
+    function setSelectionTab(tab) {
+      appState.selectionTab = tab;
+      renderAll();
+    }
+
+    /**
+     * Busca candidatos por término o familia genérica (ej. "pinturas").
+     * REGLA ESTRICTA: NUNCA recalcula directo; abre el Modal de Confirmación agrupado.
+     */
+    function triggerFamilySearch(familyOrTerm) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const term = String(familyOrTerm !== undefined ? familyOrTerm : (document.getElementById('familySearchInput')?.value || '')).trim();
+      if (!term) {
+        showToast('Ingrese o elija una categoría/familia de materiales para inspeccionar candidatos.', 'warning');
+        return;
+      }
+
+      const lower = term.toLowerCase();
+      const candidateIds = [];
+
+      for (const p of doc.partidas) {
+        for (const m of p.materials) {
+          const matchFamily = String(m.family || '').toLowerCase().includes(lower);
+          const matchDesc = String(m.desc || '').toLowerCase().includes(lower);
+          if (matchFamily || matchDesc) {
+            candidateIds.push(m.id);
+          }
+        }
+      }
+
+      if (candidateIds.length === 0) {
+        showToast(`No se encontraron materiales candidatos para "${term}" en este documento aislado.`, 'warning');
+        return;
+      }
+
+      // Pre-cargar selección en el modal: por defecto selecciona materiales principales candidatos,
+      // dejando los complementos listos para que el analista decida explícitamente o conserve selección previa.
+      const tempSet = new Set(doc.selectedMatIds.filter(id => candidateIds.includes(id)));
+      if (tempSet.size === 0) {
+        for (const p of doc.partidas) {
+          for (const m of p.materials) {
+            if (candidateIds.includes(m.id) && !m.isComplement) {
+              tempSet.add(m.id);
+            }
+          }
+        }
+      }
+
+      appState.familyModalState = {
+        queryLabel: term,
+        candidateMatIds: candidateIds,
+        tempSelectedIds: tempSet
+      };
+
+      renderFamilyConfirmationModal();
+      document.getElementById('familyConfirmModal').classList.remove('hidden');
+    }
+
+    function renderFamilyConfirmationModal() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const { queryLabel, candidateMatIds, tempSelectedIds } = appState.familyModalState;
+      const evalDoc = evaluateDocument(doc);
+
+      document.getElementById('familyModalTitle').textContent =
+        `Confirmar Alcance de Compra Directa — Categoría/Familia: "${queryLabel}"`;
+
+      const body = document.getElementById('familyModalBody');
+      let html = '';
+
+      let totalPrincipals = 0;
+      let selectedPrincipals = 0;
+      let totalComplements = 0;
+      let selectedComplements = 0;
+
+      for (const row of evalDoc.rows) {
+        const candMats = row.evaluatedMaterials.filter(m => candidateMatIds.includes(m.id));
+        if (candMats.length === 0) continue;
+
+        const allInPartidaChecked = candMats.every(m => tempSelectedIds.has(m.id));
+
+        for (const cm of candMats) {
+          if (cm.isComplement) {
+            totalComplements++;
+            if (tempSelectedIds.has(cm.id)) selectedComplements++;
+          } else {
+            totalPrincipals++;
+            if (tempSelectedIds.has(cm.id)) selectedPrincipals++;
+          }
+        }
+
+        html += `
+          <div class="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs">
+            <div class="px-4 py-2.5 bg-slate-100 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+              <label class="inline-flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" ${allInPartidaChecked ? 'checked' : ''}
+                  onchange="togglePartidaInModal('${row.partida.id}', this.checked)"
+                  class="rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
+                <span class="font-mono text-xs font-bold text-slate-900">${escapeHtml(row.partida.code)}</span>
+                <span class="text-xs font-semibold text-slate-800">${escapeHtml(row.partida.desc)}</span>
+              </label>
+              <div class="text-[11px] font-mono text-slate-600">
+                Cant. Obra: <strong>${fmtExact(row.cantObra, 2, 2)} ${escapeHtml(row.partida.unit)}</strong> · P.U. Actual: <strong>$${fmtUSD(row.puAntes)}</strong>
+              </div>
+            </div>
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-50 text-slate-500 border-b border-slate-200">
+                  <tr>
+                    <th class="py-2 px-3 text-left w-10">Retirar</th>
+                    <th class="py-2 px-3 text-left">Descripción Exacta del Renglón</th>
+                    <th class="py-2 px-3 text-left">Rol / Tipo</th>
+                    <th class="py-2 px-3 text-center">Und</th>
+                    <th class="py-2 px-3 text-right">Cant./Rend.</th>
+                    <th class="py-2 px-3 text-right">% Desp.</th>
+                    <th class="py-2 px-3 text-right">Costo Unit. (USD)</th>
+                    <th class="py-2 px-3 text-right">Base Directa c/Desp.</th>
+                    <th class="py-2 px-3 text-right">Aporte en P.U. (USD)</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100">
+                  ${candMats.map(m => {
+                    const checked = tempSelectedIds.has(m.id);
+                    return `
+                      <tr class="${checked ? 'bg-blue-50/50' : 'hover:bg-slate-50'}">
+                        <td class="py-2 px-3 text-center">
+                          <input type="checkbox" ${checked ? 'checked' : ''}
+                            onchange="toggleSingleMatInModal('${m.id}', this.checked)"
+                            class="rounded border-slate-300 text-slate-900 focus:ring-slate-900" />
+                        </td>
+                        <td class="py-2 px-3 font-medium text-slate-900">${escapeHtml(m.desc)}</td>
+                        <td class="py-2 px-3">
+                          ${m.isComplement
+                            ? '<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800 border border-indigo-200">Complemento</span>'
+                            : '<span class="inline-flex items-center px-2 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 text-emerald-800 border border-emerald-200">Material Principal</span>'}
+                        </td>
+                        <td class="py-2 px-3 text-center font-mono text-slate-600">${escapeHtml(m.unit)}</td>
+                        <td class="py-2 px-3 num-usd">${fmtExact(m.cantMat, 4, 4)}</td>
+                        <td class="py-2 px-3 num-usd">${fmtExact(m.pctDesp, 2, 2)}%</td>
+                        <td class="py-2 px-3 num-usd">$${fmtExact(m.costoMat, 4, 2)}</td>
+                        <td class="py-2 px-3 num-usd text-slate-600">$${fmtExact(m.baseMat, 6, 4)}</td>
+                        <td class="py-2 px-3 num-usd font-semibold text-slate-900">$${fmtUSD(m.descPuRenglon)}</td>
+                      </tr>
+                    `;
+                  }).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        `;
+      }
+
+      body.innerHTML = html;
+
+      // Actualizar estado de los checkboxes maestros del modal
+      const allCandidatesSelected = candidateMatIds.length > 0 && candidateMatIds.every(id => tempSelectedIds.has(id));
+      document.getElementById('modalToggleAllPartidas').checked = allCandidatesSelected;
+
+      const allComplementsSelected = totalComplements > 0 && selectedComplements === totalComplements;
+      const compCheckbox = document.getElementById('modalToggleComplements');
+      compCheckbox.checked = allComplementsSelected;
+      compCheckbox.disabled = totalComplements === 0;
+
+      document.getElementById('modalSelectionCounter').textContent =
+        `${tempSelectedIds.size} de ${candidateMatIds.length} renglones marcados (${selectedPrincipals}/${totalPrincipals} principales · ${selectedComplements}/${totalComplements} complementos)`;
+    }
+
+    function toggleSingleMatInModal(matId, checked) {
+      if (checked) appState.familyModalState.tempSelectedIds.add(matId);
+      else appState.familyModalState.tempSelectedIds.delete(matId);
+      renderFamilyConfirmationModal();
+    }
+
+    function togglePartidaInModal(partidaId, checked) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const p = doc.partidas.find(x => x.id === partidaId);
+      if (!p) return;
+      const candSet = new Set(appState.familyModalState.candidateMatIds);
+      for (const m of p.materials) {
+        if (candSet.has(m.id)) {
+          if (checked) appState.familyModalState.tempSelectedIds.add(m.id);
+          else appState.familyModalState.tempSelectedIds.delete(m.id);
+        }
+      }
+      renderFamilyConfirmationModal();
+    }
+
+    function handleModalAllPartidasToggle(checked) {
+      const { candidateMatIds, tempSelectedIds } = appState.familyModalState;
+      for (const id of candidateMatIds) {
+        if (checked) tempSelectedIds.add(id);
+        else tempSelectedIds.delete(id);
+      }
+      renderFamilyConfirmationModal();
+    }
+
+    function handleModalComplementsToggle(includeComplements) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const candSet = new Set(appState.familyModalState.candidateMatIds);
+      for (const p of doc.partidas) {
+        for (const m of p.materials) {
+          if (candSet.has(m.id) && m.isComplement) {
+            if (includeComplements) appState.familyModalState.tempSelectedIds.add(m.id);
+            else appState.familyModalState.tempSelectedIds.delete(m.id);
+          }
+        }
+      }
+      renderFamilyConfirmationModal();
+    }
+
+    function closeFamilyModal() {
+      document.getElementById('familyConfirmModal').classList.add('hidden');
+    }
+
+    function confirmFamilyModalSelection() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const { candidateMatIds, tempSelectedIds, queryLabel } = appState.familyModalState;
+      const candSet = new Set(candidateMatIds);
+
+      // Conservar materiales seleccionados de otras familias previas y actualizar los de esta familia confirmada
+      const preservedOtherIds = doc.selectedMatIds.filter(id => !candSet.has(id));
+      doc.selectedMatIds = [...preservedOtherIds, ...Array.from(tempSelectedIds)];
+
+      closeFamilyModal();
+      renderAll();
+      showToast(`Alcance confirmado para "${queryLabel}": ${tempSelectedIds.size} renglón(es) aplicados al recálculo.`, 'success');
+    }
+
+    /** Selección directa en modo "Lista Cerrada de Renglones Exactos" */
+    function toggleExactRowSelection(matId, checked) {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const set = new Set(doc.selectedMatIds);
+      if (checked) set.add(matId);
+      else set.delete(matId);
+      doc.selectedMatIds = Array.from(set);
+      renderAll();
+    }
+
+    function clearSelectedMaterials() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      doc.selectedMatIds = [];
+      renderAll();
+      showToast('Selección de materiales para Compra Directa reiniciada en este documento.', 'info');
+    }
+
+    // =========================================================================
+    // GENERADOR DE BLOQUE B (TEXTO CORTO TÉCNICO PARA COPIAR Y PEGAR)
+    // =========================================================================
+
+    function generateBloqueBText(doc, evalDoc) {
+      const affectedRows = evalDoc.rows.filter(r => r.hasRetired);
+      if (affectedRows.length === 0) {
+        return 'BLOQUE B — SOPORTE DE CÁLCULO POR PARTIDA AFECTADA (USD)\nSin partidas afectadas actualmente. Seleccione y confirme al menos un material a retirar por Compra Directa en el Paso 2.';
+      }
+
+      const lines = [];
+      lines.push(`BLOQUE B — SOPORTE DE CÁLCULO DE DESAGREGACIÓN POR COMPRA DIRECTA (USD)`);
+      lines.push(`Documento auditado: ${doc.name}`);
+      lines.push(`========================================================================`);
+
+      for (const r of affectedRows) {
+        lines.push(`\n▶ PARTIDA ${r.partida.code} — ${r.partida.desc}`);
+        lines.push(`  Cantidad de Obra: ${fmtExact(r.cantObra, 2, 2)} ${r.partida.unit} | P.U. Original APU: $${fmtUSD(r.puAntes)} USD`);
+        lines.push(`  Esquema APU aplicado: ${r.factorInfo.label}`);
+
+        for (const m of r.retiredMaterials) {
+          lines.push(`  • Material retirado: ${m.desc} (${m.isComplement ? 'Complemento incluido' : 'Material principal'})`);
+          lines.push(`    - Costo base e incidencia: $${fmtExact(m.costoMat, 4, 2)}/${m.unit} × ${fmtExact(m.cantMat, 4, 4)} ${m.unit}/${r.partida.unit}`);
+          lines.push(`    - Origen (1 + %Desp.): %Desp. propio del renglón en hoja APU = ${fmtExact(m.pctDesp, 2, 2)}% → factor (1 + ${fmtExact(m.pctDesp.div(100), 4, 2)}) = ${fmtExact(m.factorDesp, 4, 2)}`);
+          lines.push(`    - Base_Mat (sin redondear): $${fmtExact(m.baseMat, 6, 4)} USD`);
+          lines.push(`    - Descuento P.U. renglón: REDONDEAR(${fmtExact(m.baseMat, 6, 4)} × ${fmtExact(r.factorInfo.factor, 6, 4)}; 2) = $${fmtUSD(m.descPuRenglon)} USD`);
+        }
+
+        lines.push(`  • Operación P.U. Partida: $${fmtUSD(r.puAntes)} (P.U. Anterior) - $${fmtUSD(r.descPu)} (Descuento Total P.U.) = $${fmtUSD(r.puDespues)} USD (Nuevo P.U.)`);
+        lines.push(`  • Efecto en Subtotal (${fmtExact(r.cantObra, 2, 2)} ${r.partida.unit}): $${fmtUSD(r.subAntes)} → $${fmtUSD(r.subDespues)} USD (Ahorro servicio: $${fmtUSD(r.ahorroServicio)} USD)`);
+      }
+
+      lines.push(`\n------------------------------------------------------------------------`);
+      lines.push(`RESUMEN DE CONTROL: Subtotal Antes $${fmtUSD(evalDoc.subtotalAntes)} USD | Subtotal Después $${fmtUSD(evalDoc.subtotalDespues)} USD | Descuento Total en Servicio: $${fmtUSD(evalDoc.descuentoEnServicio)} USD [${evalDoc.controlError ? 'ERROR > 0.05' : 'CONTROL OK'}]`);
+      lines.push(`Notas / Supuestos: ${doc.noteBloqueB || 'Cálculo ejecutado sin redondeos intermedios respetando estrictamente rendimientos, desperdicios e indirectos propios del APU.'}`);
+
+      return lines.join('\n');
+    }
+
+    function copyBloqueB() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const evalDoc = evaluateDocument(doc);
+      if (evalDoc.isFailClosed) {
+        showToast('Advertencia: Copiado en estado BORRADOR. Verifique la hoja (Δ ≤ 0,02 USD) antes del cierre oficial.', 'warning');
+      }
+      const text = generateBloqueBText(doc, evalDoc);
+
+      // Uso obligatorio de document.execCommand('copy') para compatibilidad garantizada en iFrames
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('Bloque B copiado al portapapeles listo para pegar.', 'success');
+      } catch (err) {
+        showToast('No fue posible copiar automáticamente; seleccione el texto del Bloque B manualmente.', 'error');
+      }
+      document.body.removeChild(ta);
+    }
+
+    // =========================================================================
+    // EXPORTACIÓN A XLSX (CON FÓRMULAS VIVAS Y FILA DE CONTROL) Y CSV
+    // =========================================================================
+
+    function exportXLSX() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const evalDoc = evaluateDocument(doc);
+
+      // Regla FAIL-CLOSED: bloquea cierre y exportación oficial si hay discrepancia > 0.02 USD o falta verificación
+      if (evalDoc.isFailClosed) {
+        showToast('BLOQUEO FAIL-CLOSED: Verifique todas las partidas en hoja y resuelva discrepancias > 0,02 USD antes de exportar el cierre.', 'error');
+        return;
+      }
+
+      if (!window.XLSX) {
+        showToast('Librería XLSX no cargada en el navegador.', 'error');
+        return;
+      }
+
+      const wb = XLSX.utils.book_new();
+
+      // -----------------------------------------------------------------------
+      // HOJA 2 PRIMERO EN LÓGICA: Detalle_Desglose (alimenta con SUMIF al Bloque A)
+      // -----------------------------------------------------------------------
+      const wsDetalleData = [
+        ['DETALLE DE MATERIALES AUDITADOS Y RETIRO POR COMPRA DIRECTA (USD)'],
+        [`Documento Aislado: ${doc.name}`],
+        ['Sin redondeos intermedios en Base_Mat. Redondeo a 2 decimales aplicado únicamente en Desc_PU.'],
+        [],
+        ['Cod_Partida', 'Desc_Partida', 'Material_Insumo', 'Tipo', 'Und', 'Costo_Unit_USD', 'Cant_Rend', 'Pct_Desp_Dec', 'Base_Mat_Exacta', 'Retirado', 'Factor_Ind_APU', 'Desc_PU_USD']
+      ];
+
+      const wsDetalle = XLSX.utils.aoa_to_sheet(wsDetalleData);
+      let detRow = 6; // Fila Excel base 1
+
+      for (const r of evalDoc.rows) {
+        for (const m of r.evaluatedMaterials) {
+          const rIdx = detRow;
+          XLSX.utils.sheet_add_aoa(wsDetalle, [[
+            r.partida.code,
+            r.partida.desc,
+            m.desc,
+            m.isComplement ? 'Complemento' : 'Principal',
+            m.unit,
+            Number(m.costoMat.toFixed(6)),
+            Number(m.cantMat.toFixed(6)),
+            Number(m.pctDesp.div(100).toFixed(6)),
+            null, // Col I: Base_Mat fórmula viva
+            m.isSelected ? 'SI' : 'NO', // Col J
+            null, // Col K: Factor_Ind fórmula viva
+            null  // Col L: Desc_PU fórmula viva
+          ]], { origin: `A${rIdx}` });
+
+          wsDetalle[`I${rIdx}`] = {
+            t: 'n',
+            v: Number(m.baseMat.toFixed(8)),
+            f: `F${rIdx}*G${rIdx}*(1+H${rIdx})`,
+            z: '#,##0.0000'
+          };
+          wsDetalle[`K${rIdx}`] = {
+            t: 'n',
+            v: Number(r.factorInfo.factor.toFixed(8)),
+            f: r.factorInfo.excelFormulaExpr,
+            z: '0.0000'
+          };
+          wsDetalle[`L${rIdx}`] = {
+            t: 'n',
+            v: m.isSelected ? Number(m.descPuRenglon.toFixed(2)) : 0,
+            f: `IF(J${rIdx}="SI", ROUND(I${rIdx}*K${rIdx}, 2), 0)`,
+            z: '#,##0.00'
+          };
+          detRow++;
+        }
+      }
+
+      const lastDetRow = Math.max(6, detRow - 1);
+
+      // -----------------------------------------------------------------------
+      // HOJA 1: Bloque_A_Comparativo (con fórmulas vivas y fila de control)
+      // -----------------------------------------------------------------------
+      const wsCompData = [
+        ['BLOQUE A — TABLA COMPARATIVA DE P.U. Y SUBTOTALES EN USD (COMPRA DIRECTA)'],
+        [`Oferente / Documento: ${doc.name} | Estado: AUDITADO Y VERIFICADO EN HOJA`],
+        [`Fecha exportación: ${new Date().toISOString().slice(0, 10)}`],
+        [],
+        ['Código', 'Descripción de Partida', 'Und', 'Cant. Obra', 'P.U. Antes (USD)', 'Descuento P.U. (USD)', 'P.U. Después (USD)', 'Subtotal Antes (USD)', 'Subtotal Después (USD)', 'Ahorro Servicio (USD)', 'Condición / Auditoría']
+      ];
+
+      const wsComp = XLSX.utils.aoa_to_sheet(wsCompData);
+      const startRow = 6;
+      let curRow = startRow;
+
+      for (const r of evalDoc.rows) {
+        XLSX.utils.sheet_add_aoa(wsComp, [[
+          r.partida.code,
+          r.partida.desc,
+          r.partida.unit,
+          Number(r.cantObra.toFixed(4)),
+          Number(r.puAntes.toFixed(2)),
+          null, // F: Descuento P.U. vinculado a Detalle_Desglose
+          null, // G: P.U. Después = E - F
+          null, // H: Subtotal Antes = ROUND(D*E, 2)
+          null, // I: Subtotal Después = ROUND(D*G, 2)
+          null, // J: Ahorro Servicio = H - I
+          null  // K: Estado dinámico
+        ]], { origin: `A${curRow}` });
+
+        wsComp[`F${curRow}`] = {
+          t: 'n',
+          v: Number(r.descPu.toFixed(2)),
+          f: `SUMIF(Detalle_Desglose!$A$6:$A$${lastDetRow}, A${curRow}, Detalle_Desglose!$L$6:$L$${lastDetRow})`,
+          z: '#,##0.00'
+        };
+        wsComp[`G${curRow}`] = {
+          t: 'n',
+          v: Number(r.puDespues.toFixed(2)),
+          f: `E${curRow}-F${curRow}`,
+          z: '#,##0.00'
+        };
+        wsComp[`H${curRow}`] = {
+          t: 'n',
+          v: Number(r.subAntes.toFixed(2)),
+          f: `ROUND(D${curRow}*E${curRow}, 2)`,
+          z: '#,##0.00'
+        };
+        wsComp[`I${curRow}`] = {
+          t: 'n',
+          v: Number(r.subDespues.toFixed(2)),
+          f: `ROUND(D${curRow}*G${curRow}, 2)`,
+          z: '#,##0.00'
+        };
+        wsComp[`J${curRow}`] = {
+          t: 'n',
+          v: Number(r.ahorroServicio.toFixed(2)),
+          f: `H${curRow}-I${curRow}`,
+          z: '#,##0.00'
+        };
+        wsComp[`K${curRow}`] = {
+          t: 's',
+          v: r.hasRetired ? 'Recalculada (Compra Directa)' : 'No aplica / Sin cambios',
+          f: `IF(F${curRow}=0, "No aplica / Sin cambios", "Recalculada (Compra Directa)")`
+        };
+
+        curRow++;
+      }
+
+      const endRow = Math.max(startRow, curRow - 1);
+      const ctrlRow = endRow + 1;
+
+      // FILA DE CONTROL OBLIGATORIA EN EXCEL CON SEMÁFORO VIVO (|Diff| > 0.05 USD)
+      XLSX.utils.sheet_add_aoa(wsComp, [[
+        'CONTROL',
+        'FILA DE CONTROL OBLIGATORIA (CUADRE DE SUBTOTALES Y DESCUENTO EN SERVICIO)',
+        '',
+        '',
+        '',
+        '',
+        '',
+        null,
+        null,
+        null,
+        null
+      ]], { origin: `A${ctrlRow}` });
+
+      wsComp[`H${ctrlRow}`] = {
+        t: 'n',
+        v: Number(evalDoc.subtotalAntes.toFixed(2)),
+        f: `SUM(H${startRow}:H${endRow})`,
+        z: '#,##0.00'
+      };
+      wsComp[`I${ctrlRow}`] = {
+        t: 'n',
+        v: Number(evalDoc.subtotalDespues.toFixed(2)),
+        f: `SUM(I${startRow}:I${endRow})`,
+        z: '#,##0.00'
+      };
+      wsComp[`J${ctrlRow}`] = {
+        t: 'n',
+        v: Number(evalDoc.descuentoEnServicio.toFixed(2)),
+        f: `H${ctrlRow}-I${ctrlRow}`,
+        z: '#,##0.00'
+      };
+      wsComp[`K${ctrlRow}`] = {
+        t: 's',
+        v: evalDoc.controlError ? 'ERROR (|Diff| > 0.05 USD)' : 'OK (Cuadre <= 0.05 USD)',
+        f: `IF(ABS(J${ctrlRow}-SUMPRODUCT(D${startRow}:D${endRow},F${startRow}:F${endRow}))>0.05, "ERROR (|Diff| > 0.05 USD)", "OK (Cuadre <= 0.05 USD)")`
+      };
+
+      // Anchos de columna cómodos para oficina técnica
+      wsComp['!cols'] = [
+        { wch: 12 }, { wch: 46 }, { wch: 8 }, { wch: 12 },
+        { wch: 16 }, { wch: 18 }, { wch: 16 }, { wch: 18 },
+        { wch: 18 }, { wch: 18 }, { wch: 28 }
+      ];
+      wsDetalle['!cols'] = [
+        { wch: 12 }, { wch: 36 }, { wch: 38 }, { wch: 14 },
+        { wch: 8 }, { wch: 15 }, { wch: 12 }, { wch: 12 },
+        { wch: 16 }, { wch: 10 }, { wch: 15 }, { wch: 15 }
+      ];
+
+      // Hoja 3: Soporte textual Bloque B
+      const bloqueBLines = generateBloqueBText(doc, evalDoc).split('\n').map(l => [l]);
+      const wsBloqueB = XLSX.utils.aoa_to_sheet(bloqueBLines);
+      wsBloqueB['!cols'] = [{ wch: 115 }];
+
+      XLSX.utils.book_append_sheet(wb, wsComp, 'Bloque_A_Comparativo');
+      XLSX.utils.book_append_sheet(wb, wsDetalle, 'Detalle_Desglose');
+      XLSX.utils.book_append_sheet(wb, wsBloqueB, 'Bloque_B_Soporte');
+
+      const safeName = doc.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 35);
+      XLSX.writeFile(wb, `Recalculo_APU_USD_${safeName}.xlsx`);
+      showToast('Archivo XLSX exportado con fórmulas vivas y fila de control.', 'success');
+    }
+
+    function exportCSV() {
+      const doc = getActiveDoc();
+      if (!doc) return;
+      const evalDoc = evaluateDocument(doc);
+
+      if (evalDoc.isFailClosed) {
+        showToast('BLOQUEO FAIL-CLOSED: Verifique la hoja APU (Δ ≤ 0,02 USD) antes de exportar CSV de cierre.', 'error');
+        return;
+      }
+
+      const headers = [
+        'Codigo', 'Partida', 'Unidad', 'Cant_Obra',
+        'PU_Antes_USD', 'Descuento_PU_USD', 'PU_Despues_USD',
+        'Subtotal_Antes_USD', 'Subtotal_Despues_USD', 'Ahorro_Servicio_USD', 'Estado'
+      ];
+
+      const csvRows = [headers.join(',')];
+
+      for (const r of evalDoc.rows) {
+        const estado = r.hasRetired ? 'Recalculada - Compra Directa' : 'No aplica / Sin cambios';
+        csvRows.push([
+          csvEscape(r.partida.code),
+          csvEscape(r.partida.desc),
+          csvEscape(r.partida.unit),
+          fmtExact(r.cantObra, 4, 2),
+          fmtUSD(r.puAntes),
+          fmtUSD(r.descPu),
+          fmtUSD(r.puDespues),
+          fmtUSD(r.subAntes),
+          fmtUSD(r.subDespues),
+          fmtUSD(r.ahorroServicio),
+          csvEscape(estado)
+        ].join(','));
+      }
+
+      // Fila de control obligatoria
+      csvRows.push([
+        'CONTROL',
+        csvEscape('FILA DE CONTROL OBLIGATORIA'),
+        '',
+        '',
+        '',
+        '',
+        '',
+        fmtUSD(evalDoc.subtotalAntes),
+        fmtUSD(evalDoc.subtotalDespues),
+        fmtUSD(evalDoc.descuentoEnServicio),
+        csvEscape(evalDoc.controlError ? 'ERROR (|Diff| > 0.05 USD)' : 'OK (<= 0.05 USD)')
+      ].join(','));
+
+      const blob = new Blob(['\uFEFF' + csvRows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const safeName = doc.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 35);
+      a.href = url;
+      a.download = `Bloque_A_APU_USD_${safeName}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      showToast('Archivo CSV exportado correctamente.', 'success');
+    }
+
+    // =========================================================================
+    // RENDERIZADO DE LA INTERFAZ COMPLETA
+    // =========================================================================
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function csvEscape(str) {
+      const s = String(str ?? '').replace(/"/g, '""');
+      return `"${s}"`;
+    }
+
+    function showToast(msg, type = 'info') {
+      const container = document.getElementById('toastContainer');
+      const colors = {
+        info: 'bg-slate-900 text-white border-slate-700',
+        success: 'bg-emerald-900 text-emerald-50 border-emerald-700',
+        warning: 'bg-amber-900 text-amber-50 border-amber-700',
+        error: 'bg-rose-900 text-rose-50 border-rose-700'
+      };
+      const el = document.createElement('div');
+      el.className = `pointer-events-auto max-w-sm px-4 py-2.5 rounded-xl border shadow-lg text-xs font-medium transition-all duration-300 ${colors[type] || colors.info}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        setTimeout(() => el.remove(), 300);
+      }, 4200);
+    }
+
+    function renderDocTabs() {
+      const container = document.getElementById('docTabsContainer');
+      if (appState.documents.length === 0) {
+        container.innerHTML = `<span class="text-xs text-slate-500 py-1">Ningún presupuesto cargado en memoria. Cargue un PDF local, pegue datos o abra un Dataset de Ejemplo (USD).</span>`;
+        return;
+      }
+
+      container.innerHTML = appState.documents.map(doc => {
+        const isActive = doc.id === appState.activeDocId;
+        const evalDoc = evaluateDocument(doc);
+        const dotColor = evalDoc.isFailClosed ? 'bg-amber-500' : 'bg-emerald-500';
+        return `
+          <div onclick="switchActiveDoc('${doc.id}')"
+            class="group inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer border transition shrink-0 ${
+              isActive
+                ? 'bg-white text-slate-900 border-slate-300 shadow-2xs'
+                : 'bg-slate-200/70 text-slate-600 border-transparent hover:bg-slate-200'
+            }">
+            <span class="w-2 h-2 rounded-full ${dotColor}" title="${evalDoc.isFailClosed ? 'BORRADOR — VERIFICAR EN HOJA' : 'AUDITADO'}"></span>
+            <span class="truncate max-w-[200px]">${escapeHtml(doc.name)}</span>
+            <button onclick="removeDocument('${doc.id}', event)"
+              class="text-slate-400 hover:text-rose-600 ml-1 rounded p-0.5" title="Cerrar documento aislado">
+              ×
+            </button>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderAll() {
+      renderDocTabs();
+      const workspace = document.getElementById('mainWorkspace');
+      const doc = getActiveDoc();
+
+      if (!doc) {
+        workspace.innerHTML = `
+          <div class="bg-white border border-slate-200 rounded-2xl p-8 sm:p-12 text-center shadow-2xs max-w-3xl mx-auto my-8">
+            <div class="w-14 h-14 rounded-2xl bg-slate-900 text-white font-mono font-bold text-lg flex items-center justify-center mx-auto mb-4 shadow-sm">
+              USD
+            </div>
+            <h2 class="text-xl font-bold text-slate-900">Estación de Auditoría y Recálculo de APU — Compra Directa</h2>
+            <p class="text-sm text-slate-600 mt-2 leading-relaxed">
+              Cargue uno o más presupuestos APU de forma estrictamente aislada. El sistema reconstruye cada Precio Unitario sin redondeos intermedios, bloquea discrepancias mayores a <strong>0,02 USD</strong> (modo <em>fail-closed</em>), exige confirmación explícita de partidas y complementos antes de recalcular y emite los <strong>Bloques A y B</strong> auditables.
+            </p>
+            <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+              <button onclick="loadSampleDataset('OFERENTE_A')"
+                class="px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white shadow-sm transition">
+                Cargar Dataset Ejemplo: Oferente A (USD)
+              </button>
+              <button onclick="loadSampleDataset('OFERENTE_B')"
+                class="px-4 py-2.5 rounded-xl text-xs font-bold bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-300 transition">
+                Probar Caso Fail-Closed (&gt; 0,02 USD)
+              </button>
+              <button onclick="document.getElementById('pdfFileInput').click()"
+                class="px-4 py-2.5 rounded-xl text-xs font-bold bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 transition">
+                Subir PDF(s) Locales
+              </button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const evalDoc = evaluateDocument(doc);
+
+      // Recolectar familias detectadas en el documento activo para chips rápidos
+      const familyCounts = new Map();
+      let totalMaterialsInDoc = 0;
+      for (const p of doc.partidas) {
+        for (const m of p.materials) {
+          totalMaterialsInDoc++;
+          const fam = (m.family || 'General').trim();
+          familyCounts.set(fam, (familyCounts.get(fam) || 0) + 1);
+        }
+      }
+
+      const bloqueBText = generateBloqueBText(doc, evalDoc);
+
+      workspace.innerHTML = `
+        <!-- =============================================================== -->
+        <!-- BANNER DE ESTADO FAIL-CLOSED Y ESQUEMA DEL DOCUMENTO AISLADO    -->
+        <!-- =============================================================== -->
+        <section class="rounded-xl border p-4 sm:p-5 shadow-2xs ${
+          evalDoc.isFailClosed
+            ? 'bg-amber-50/90 border-amber-300'
+            : 'bg-emerald-50/70 border-emerald-300'
+        }">
+          <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div class="space-y-1">
+              <div class="flex flex-wrap items-center gap-2">
+                ${evalDoc.isFailClosed
+                  ? `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-500 text-slate-950">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                      MODO: BORRADOR — VERIFICAR EN HOJA (FAIL-CLOSED ACTIVO)
+                    </span>`
+                  : `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-700 text-white">
+                      <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"/></svg>
+                      HOJA APU AUDITADA Y VERIFICADA (Δ ≤ 0,02 USD) · CIERRE HABILITADO
+                    </span>`
+                }
+                <span class="text-xs font-semibold text-slate-600 bg-white/80 px-2 py-0.5 rounded border border-slate-200">
+                  Origen: ${escapeHtml(doc.sourceType)}
+                </span>
+              </div>
+              <h2 class="text-base font-bold text-slate-900">${escapeHtml(doc.name)}</h2>
+              <p class="text-xs ${evalDoc.isFailClosed ? 'text-amber-900 font-medium' : 'text-emerald-900'}">
+                ${evalDoc.isFailClosed
+                  ? `Cierre final bloqueado: ${evalDoc.discrepancyCount > 0 ? `${evalDoc.discrepancyCount} partida(s) superan la tolerancia de ±0,02 USD entre P.U. PDF y P.U. reconstruido. ` : ''}${evalDoc.unverifiedCount > 0 ? `${evalDoc.unverifiedCount} partida(s) pendientes de check "Verificado en hoja".` : ''}`
+                  : `Todas las partidas (${doc.partidas.length}) concilian dentro de ±0,02 USD contra el esquema real del APU y cuentan con verificación explícita.`
+                }
+              </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
+              <button onclick="openRawPdfModal()" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-300 transition">
+                Ver Texto Crudo / Fuente
+              </button>
+              <button onclick="verifyAllValidPartidas()" class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 text-white transition shadow-2xs">
+                Verificar Partidas Cuadradas (≤ $0.02)
+              </button>
+            </div>
+          </div>
+
+          <!-- Configuración del Esquema de Cálculo del APU a Nivel Documento -->
+          <div class="mt-4 pt-4 border-t ${evalDoc.isFailClosed ? 'border-amber-200/80' : 'border-emerald-200/80'} grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+            <div class="md:col-span-4">
+              <label class="block text-[11px] font-bold uppercase tracking-wider text-slate-700 mb-1">
+                Esquema de Cálculo del APU (Nivel Documento)
+              </label>
+              <select onchange="updateDocField('scheme', this.value)"
+                class="w-full px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 bg-white text-slate-900">
+                <option value="CASCADA" ${doc.scheme === 'CASCADA' ? 'selected' : ''}>(1 + %Adm.) × (1 + %Util.) — Cascada</option>
+                <option value="AIU_SUMA" ${doc.scheme === 'AIU_SUMA' ? 'selected' : ''}>AIU / %Indirectos propio del APU (1 + %Ind.)</option>
+                <option value="FACTOR_EXPLICITO" ${doc.scheme === 'FACTOR_EXPLICITO' ? 'selected' : ''}>Fórmula personalizada / Factor explícito APU</option>
+                <option value="DIRECTO" ${doc.scheme === 'DIRECTO' ? 'selected' : ''}>Sin indirectos / Directo sobre P.U. (× 1.00)</option>
+              </select>
+            </div>
+
+            ${doc.scheme === 'CASCADA' ? `
+              <div class="md:col-span-2">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">% Administración</label>
+                <input type="number" step="0.01" value="${escapeHtml(doc.pctAdm)}"
+                  onchange="updateDocField('pctAdm', this.value)"
+                  class="w-full px-2.5 py-1.5 text-xs num-usd rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div class="md:col-span-2">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">% Utilidad</label>
+                <input type="number" step="0.01" value="${escapeHtml(doc.pctUtil)}"
+                  onchange="updateDocField('pctUtil', this.value)"
+                  class="w-full px-2.5 py-1.5 text-xs num-usd rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div class="md:col-span-4 text-xs font-mono text-slate-700 bg-white/80 px-3 py-1.5 rounded-lg border border-slate-200">
+                Factor Doc: <strong>${fmtExact(D(1).plus(D(doc.pctAdm).div(100)).mul(D(1).plus(D(doc.pctUtil).div(100))), 6, 4)}</strong>
+              </div>
+            ` : ''}
+
+            ${doc.scheme === 'AIU_SUMA' ? `
+              <div class="md:col-span-3">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">% AIU / Indirectos Propio APU</label>
+                <input type="number" step="0.01" value="${escapeHtml(doc.pctAiu)}"
+                  onchange="updateDocField('pctAiu', this.value)"
+                  class="w-full px-2.5 py-1.5 text-xs num-usd rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div class="md:col-span-5 text-xs font-mono text-slate-700 bg-white/80 px-3 py-1.5 rounded-lg border border-slate-200">
+                Factor Doc: <strong>${fmtExact(D(1).plus(D(doc.pctAiu).div(100)), 6, 4)}</strong>
+              </div>
+            ` : ''}
+
+            ${doc.scheme === 'FACTOR_EXPLICITO' ? `
+              <div class="md:col-span-3">
+                <label class="block text-[11px] font-semibold text-slate-700 mb-1">Factor Multiplicador Explícito</label>
+                <input type="number" step="0.0001" value="${escapeHtml(doc.explicitFactor)}"
+                  onchange="updateDocField('explicitFactor', this.value)"
+                  class="w-full px-2.5 py-1.5 text-xs num-usd rounded-lg border border-slate-300 bg-white" />
+              </div>
+              <div class="md:col-span-5 text-xs font-mono text-slate-700 bg-white/80 px-3 py-1.5 rounded-lg border border-slate-200">
+                Factor Doc: <strong>${fmtExact(D(doc.explicitFactor), 6, 4)}</strong>
+              </div>
+            ` : ''}
+
+            ${doc.scheme === 'DIRECTO' ? `
+              <div class="md:col-span-8 text-xs font-mono text-slate-700 bg-white/80 px-3 py-1.5 rounded-lg border border-slate-200">
+                Factor Doc: <strong>1.0000</strong> (Descuento directo sobre el P.U. sin recargo de indirectos)
+              </div>
+            ` : ''}
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PASO 1: REVISIÓN Y EDICIÓN OBLIGATORIA DE HOJA APU              -->
+        <!-- =============================================================== -->
+        <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+          <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-mono uppercase tracking-wider text-slate-400">Paso 1 Obligatorio</span>
+              <h3 class="text-sm font-bold">Revisión, Edición y Conciliación de Hoja APU Antes de Calcular (USD)</h3>
+            </div>
+            <button onclick="addPartidaToActiveDoc()"
+              class="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 text-white transition">
+              + Agregar Partida
+            </button>
+          </div>
+
+          <div class="p-4 sm:p-5 space-y-5">
+            ${evalDoc.rows.map(r => {
+              const p = r.partida;
+              const statusBadge = r.exceedsTolerance
+                ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-rose-100 text-rose-800 border border-rose-300">DISCREPANCIA Δ $${fmtUSD(r.diffReconstruccion)} &gt; $0.02 (BLOQUEADO)</span>`
+                : (p.verified
+                    ? `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">VERIFICADA EN HOJA (Δ $${fmtUSD(r.diffReconstruccion)})</span>`
+                    : `<span class="px-2 py-0.5 rounded text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">PENDIENTE CHECK VERIFICACIÓN (Δ $${fmtUSD(r.diffReconstruccion)})</span>`);
+
+              return `
+                <div class="border ${r.exceedsTolerance ? 'border-rose-300 bg-rose-50/20' : 'border-slate-200'} rounded-xl overflow-hidden">
+                  <!-- Cabecera editable de la Partida -->
+                  <div class="p-3.5 bg-slate-50 border-b border-slate-200 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex flex-wrap items-center gap-2">
+                        ${statusBadge}
+                        <span class="text-[11px] font-mono text-slate-500">Factor aplicado: ${escapeHtml(r.factorInfo.label)}</span>
+                      </div>
+                      <div class="flex items-center gap-3">
+                        <label class="inline-flex items-center gap-1.5 text-xs font-semibold ${r.exceedsTolerance ? 'text-slate-400 cursor-not-allowed' : 'text-slate-800 cursor-pointer'}">
+                          <input type="checkbox" ${p.verified && !r.exceedsTolerance ? 'checked' : ''} ${r.exceedsTolerance ? 'disabled' : ''}
+                            onchange="updatePartidaField('${p.id}', 'verified', this.checked)"
+                            class="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600" />
+                          Verificado en hoja
+                        </label>
+                        <button onclick="deletePartidaFromActiveDoc('${p.id}')" class="text-xs text-rose-600 hover:underline font-medium">
+                          Eliminar partida
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-6 lg:grid-cols-12 gap-2.5 items-end">
+                      <div class="col-span-1 sm:col-span-1 lg:col-span-1">
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Código</label>
+                        <input type="text" value="${escapeHtml(p.code)}" onchange="updatePartidaField('${p.id}', 'code', this.value)"
+                          class="w-full px-2 py-1 text-xs font-mono font-bold rounded border border-slate-300 bg-white" />
+                      </div>
+                      <div class="col-span-2 sm:col-span-3 lg:col-span-4">
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Descripción Partida</label>
+                        <input type="text" value="${escapeHtml(p.desc)}" onchange="updatePartidaField('${p.id}', 'desc', this.value)"
+                          class="w-full px-2 py-1 text-xs rounded border border-slate-300 bg-white" />
+                      </div>
+                      <div class="col-span-1 sm:col-span-1 lg:col-span-1">
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Und</label>
+                        <input type="text" value="${escapeHtml(p.unit)}" onchange="updatePartidaField('${p.id}', 'unit', this.value)"
+                          class="w-full px-2 py-1 text-xs font-mono text-center rounded border border-slate-300 bg-white" />
+                      </div>
+                      <div class="col-span-1 sm:col-span-1 lg:col-span-1">
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">Cant. Obra</label>
+                        <input type="number" step="0.01" value="${escapeHtml(p.cantObra)}" onchange="updatePartidaField('${p.id}', 'cantObra', this.value)"
+                          class="w-full px-2 py-1 text-xs num-usd rounded border border-slate-300 bg-white" />
+                      </div>
+                      <div class="col-span-1 sm:col-span-2 lg:col-span-2">
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5" title=" Mano de Obra + Equipos + Materiales menores que NO se desglosan abajo">Otros Directos MO+EQ (USD)</label>
+                        <input type="number" step="0.0001" value="${escapeHtml(p.otrosDirectos)}" onchange="updatePartidaField('${p.id}', 'otrosDirectos', this.value)"
+                          class="w-full px-2 py-1 text-xs num-usd rounded border border-slate-300 bg-white" />
+                      </div>
+                      <div class="col-span-1 sm:col-span-2 lg:col-span-1">
+                        <label class="block text-[10px] font-semibold text-slate-700 mb-0.5">P.U. PDF (USD)</label>
+                        <input type="number" step="0.01" value="${escapeHtml(p.puPdf)}" onchange="updatePartidaField('${p.id}', 'puPdf', this.value)"
+                          class="w-full px-2 py-1 text-xs num-usd font-bold rounded border ${r.exceedsTolerance ? 'border-rose-500 bg-rose-50 text-rose-900' : 'border-slate-300 bg-white'}" />
+                      </div>
+                      <div class="col-span-2 sm:col-span-2 lg:col-span-2">
+                        <label class="block text-[10px] font-semibold text-slate-500 mb-0.5">P.U. Reconstruido APU</label>
+                        <div class="px-2 py-1 text-xs num-usd font-semibold rounded border border-slate-200 bg-slate-100 text-slate-800">
+                          $${fmtUSD(r.puReconstruido)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <!-- Selector opcional de Esquema Propio por Partida -->
+                    <div class="flex flex-wrap items-center gap-2 pt-1">
+                      <span class="text-[11px] font-semibold text-slate-600">Esquema de esta partida:</span>
+                      <select onchange="updatePartidaField('${p.id}', 'schemeMode', this.value)"
+                        class="px-2 py-1 text-[11px] rounded border border-slate-300 bg-white font-medium">
+                        <option value="INHERIT" ${p.schemeMode === 'INHERIT' ? 'selected' : ''}>Heredar del documento</option>
+                        <option value="CASCADA" ${p.schemeMode === 'CASCADA' ? 'selected' : ''}>Propio: (1 + %Adm.) × (1 + %Util.)</option>
+                        <option value="AIU_SUMA" ${p.schemeMode === 'AIU_SUMA' ? 'selected' : ''}>Propio: AIU / %Indirectos</option>
+                        <option value="FACTOR_EXPLICITO" ${p.schemeMode === 'FACTOR_EXPLICITO' ? 'selected' : ''}>Propio: Factor explícito</option>
+                        <option value="DIRECTO" ${p.schemeMode === 'DIRECTO' ? 'selected' : ''}>Propio: Directo sin indirectos</option>
+                      </select>
+
+                      ${p.schemeMode === 'CASCADA' ? `
+                        <input type="number" step="0.01" value="${escapeHtml(p.pctAdm)}" onchange="updatePartidaField('${p.id}', 'pctAdm', this.value)"
+                          class="w-20 px-2 py-0.5 text-[11px] num-usd rounded border border-slate-300 bg-white" placeholder="%Adm" title="% Administración Partida" />
+                        <input type="number" step="0.01" value="${escapeHtml(p.pctUtil)}" onchange="updatePartidaField('${p.id}', 'pctUtil', this.value)"
+                          class="w-20 px-2 py-0.5 text-[11px] num-usd rounded border border-slate-300 bg-white" placeholder="%Util" title="% Utilidad Partida" />
+                      ` : ''}
+                      ${p.schemeMode === 'AIU_SUMA' ? `
+                        <input type="number" step="0.01" value="${escapeHtml(p.pctAiu)}" onchange="updatePartidaField('${p.id}', 'pctAiu', this.value)"
+                          class="w-24 px-2 py-0.5 text-[11px] num-usd rounded border border-slate-300 bg-white" placeholder="%AIU" title="% AIU Partida" />
+                      ` : ''}
+                      ${p.schemeMode === 'FACTOR_EXPLICITO' ? `
+                        <input type="number" step="0.0001" value="${escapeHtml(p.explicitFactor)}" onchange="updatePartidaField('${p.id}', 'explicitFactor', this.value)"
+                          class="w-24 px-2 py-0.5 text-[11px] num-usd rounded border border-slate-300 bg-white" placeholder="Factor" title="Factor explícito Partida" />
+                      ` : ''}
+                    </div>
+                  </div>
+
+                  <!-- Tabla de Materiales / Insumos de la Partida -->
+                  <div class="overflow-x-auto">
+                    <table class="w-full text-xs">
+                      <thead class="bg-white text-slate-500 border-b border-slate-200">
+                        <tr>
+                          <th class="py-2 px-3 text-left">Descripción Exacta del Material en APU</th>
+                          <th class="py-2 px-2 text-left w-36">Familia / Categoría</th>
+                          <th class="py-2 px-2 text-center w-24" title="Fondo, primer, solvente, thinner, catalizador, etc.">¿Complemento?</th>
+                          <th class="py-2 px-2 text-center w-16">Und</th>
+                          <th class="py-2 px-2 text-right w-24">Cant./Rend.</th>
+                          <th class="py-2 px-2 text-right w-24">% Desp.</th>
+                          <th class="py-2 px-2 text-right w-28">Costo Unit. (USD)</th>
+                          <th class="py-2 px-3 text-right w-28">Base c/Desp.</th>
+                          <th class="py-2 px-2 text-center w-10"></th>
+                        </tr>
+                      </thead>
+                      <tbody class="divide-y divide-slate-100">
+                        ${r.evaluatedMaterials.length === 0 ? `
+                          <tr>
+                            <td colspan="9" class="py-3 px-4 text-center text-slate-400 italic">
+                              Partida sin materiales desglosados (ej. mano de obra / servicio puro → se marcará "No aplica / Sin cambios").
+                            </td>
+                          </tr>
+                        ` : r.evaluatedMaterials.map(m => `
+                          <tr class="${m.isSelected ? 'bg-blue-50/40' : 'hover:bg-slate-50/70'}">
+                            <td class="py-1.5 px-3">
+                              <input type="text" value="${escapeHtml(m.desc)}"
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'desc', this.value)"
+                                class="w-full px-2 py-1 rounded border border-slate-200 focus:border-slate-500 bg-white" />
+                            </td>
+                            <td class="py-1.5 px-2">
+                              <input type="text" value="${escapeHtml(m.family)}"
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'family', this.value)"
+                                class="w-full px-2 py-1 rounded border border-slate-200 bg-white text-[11px]" />
+                            </td>
+                            <td class="py-1.5 px-2 text-center">
+                              <input type="checkbox" ${m.isComplement ? 'checked' : ''}
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'isComplement', this.checked)"
+                                class="rounded border-slate-300 text-indigo-600" title="Marcar si es fondo, primer, solvente, thinner, catalizador o accesorio" />
+                            </td>
+                            <td class="py-1.5 px-2">
+                              <input type="text" value="${escapeHtml(m.unit)}"
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'unit', this.value)"
+                                class="w-full px-1.5 py-1 text-center font-mono rounded border border-slate-200 bg-white" />
+                            </td>
+                            <td class="py-1.5 px-2">
+                              <input type="number" step="0.0001" value="${escapeHtml(m.cantMat)}"
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'cantMat', this.value)"
+                                class="w-full px-2 py-1 num-usd rounded border border-slate-200 bg-white" />
+                            </td>
+                            <td class="py-1.5 px-2">
+                              <input type="number" step="0.01" value="${escapeHtml(m.pctDesp)}"
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'pctDesp', this.value)"
+                                class="w-full px-2 py-1 num-usd rounded border border-slate-200 bg-white" />
+                            </td>
+                            <td class="py-1.5 px-2">
+                              <input type="number" step="0.01" value="${escapeHtml(m.costoUnit)}"
+                                onchange="updateMaterialField('${p.id}', '${m.id}', 'costoUnit', this.value)"
+                                class="w-full px-2 py-1 num-usd rounded border border-slate-200 bg-white" />
+                            </td>
+                            <td class="py-1.5 px-3 num-usd text-slate-700 font-medium">
+                              $${fmtExact(m.baseMat, 4, 4)}
+                            </td>
+                            <td class="py-1.5 px-2 text-center">
+                              <button onclick="deleteMaterialFromPartida('${p.id}', '${m.id}')"
+                                class="text-slate-400 hover:text-rose-600 font-bold" title="Eliminar renglón">×</button>
+                            </td>
+                          </tr>
+                        `).join('')}
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="px-3.5 py-2 bg-slate-50/60 border-t border-slate-100 flex items-center justify-between">
+                    <button onclick="addMaterialToPartida('${p.id}')"
+                      class="text-xs font-semibold text-blue-700 hover:text-blue-900">
+                      + Añadir renglón de material a ${escapeHtml(p.code)}
+                    </button>
+                    <div class="text-[11px] font-mono text-slate-500">
+                      Suma Materiales: $${fmtExact(r.sumMatDirecto, 4, 4)} + Otros Directos: $${fmtExact(r.otrosDirectos, 4, 4)} = Costo Directo $${fmtExact(r.totalCostoDirecto, 4, 4)}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PASO 2: FLUJO INTERACTIVO OBLIGATORIO DE SELECCIÓN              -->
+        <!-- =============================================================== -->
+        <section class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+          <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <span class="text-[10px] font-mono uppercase tracking-wider text-amber-300">Paso 2 · Prohibido Recalcular a Ciegas</span>
+              <h3 class="text-sm font-bold">Selección Controlada de Materiales a Retirar por Compra Directa</h3>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="text-xs font-mono bg-slate-800 px-2.5 py-1 rounded border border-slate-700">
+                Seleccionados: <strong>${doc.selectedMatIds.length}</strong> de ${totalMaterialsInDoc} renglones
+              </span>
+              ${doc.selectedMatIds.length > 0 ? `
+                <button onclick="clearSelectedMaterials()" class="px-2.5 py-1 rounded text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition">
+                  Limpiar Selección
+                </button>
+              ` : ''}
+            </div>
+          </div>
+
+          <!-- Selector de modo de selección -->
+          <div class="px-5 pt-4 border-b border-slate-200 flex flex-wrap gap-2 bg-slate-50">
+            <button onclick="setSelectionTab('FAMILY')"
+              class="px-4 py-2 text-xs font-bold rounded-t-lg border-t border-x transition ${
+                appState.selectionTab === 'FAMILY'
+                  ? 'bg-white text-slate-900 border-slate-200 -mb-px'
+                  : 'bg-slate-100 text-slate-600 border-transparent hover:text-slate-900'
+              }">
+              A) Por Categoría / Familia Genérica (Abre Panel de Confirmación)
+            </button>
+            <button onclick="setSelectionTab('EXACT_LIST')"
+              class="px-4 py-2 text-xs font-bold rounded-t-lg border-t border-x transition ${
+                appState.selectionTab === 'EXACT_LIST'
+                  ? 'bg-white text-slate-900 border-slate-200 -mb-px'
+                  : 'bg-slate-100 text-slate-600 border-transparent hover:text-slate-900'
+              }">
+              B) Lista Cerrada de Renglones Exactos
+            </button>
+          </div>
+
+          <div class="p-5">
+            ${appState.selectionTab === 'FAMILY' ? `
+              <div class="space-y-4">
+                <p class="text-xs text-slate-600">
+                  Al buscar o elegir una familia genérica (ej. <strong>"Pinturas"</strong>), el sistema <strong>no recalcula a ciegas</strong>: agrupa los renglones candidatos para que usted confirme en qué partidas aplica y si incluye o excluye complementos (fondos, primers, solventes, thinners, catalizadores).
+                </p>
+
+                <div class="flex flex-col sm:flex-row gap-2 max-w-2xl">
+                  <input type="text" id="familySearchInput" placeholder="Ej. Pinturas, Acero, Cemento, Epóxico..."
+                    onkeydown="if(event.key==='Enter') triggerFamilySearch()"
+                    class="flex-1 px-3.5 py-2 text-xs rounded-lg border border-slate-300 focus:outline-none focus:border-slate-900" />
+                  <button onclick="triggerFamilySearch()"
+                    class="px-4 py-2 rounded-lg text-xs font-bold bg-slate-900 hover:bg-slate-800 text-white transition shrink-0">
+                    Inspeccionar Candidatos y Confirmar Alcance
+                  </button>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2 pt-1">
+                  <span class="text-xs font-semibold text-slate-500">Familias detectadas en este APU:</span>
+                  ${Array.from(familyCounts.entries()).map(([fam, count]) => `
+                    <button onclick="triggerFamilySearch('${escapeHtml(fam)}')"
+                      class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 text-slate-800 border border-slate-300 transition">
+                      <span>${escapeHtml(fam)}</span>
+                      <span class="px-1.5 py-0.2 rounded bg-white text-[10px] font-mono text-slate-600 border border-slate-200">${count}</span>
+                    </button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : `
+              <div class="space-y-3">
+                <p class="text-xs text-slate-600">
+                  Marque directamente una lista cerrada de renglones exactos identificados por partida para aplicar el recálculo inmediato en USD.
+                </p>
+                <div class="overflow-x-auto border border-slate-200 rounded-xl">
+                  <table class="w-full text-xs">
+                    <thead class="bg-slate-100 text-slate-600 border-b border-slate-200">
+                      <tr>
+                        <th class="py-2 px-3 text-center w-12">Retirar</th>
+                        <th class="py-2 px-3 text-left">Partida</th>
+                        <th class="py-2 px-3 text-left">Descripción Exacta del Renglón</th>
+                        <th class="py-2 px-3 text-left">Familia / Tipo</th>
+                        <th class="py-2 px-3 text-center">Und</th>
+                        <th class="py-2 px-3 text-right">% Desp.</th>
+                        <th class="py-2 px-3 text-right">Base c/Desp. (USD)</th>
+                        <th class="py-2 px-3 text-right">Desc. P.U. c/Ind. (USD)</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                      ${evalDoc.rows.flatMap(r => r.evaluatedMaterials.map(m => `
+                        <tr class="${m.isSelected ? 'bg-blue-50/60' : 'hover:bg-slate-50'}">
+                          <td class="py-2 px-3 text-center">
+                            <input type="checkbox" ${m.isSelected ? 'checked' : ''}
+                              onchange="toggleExactRowSelection('${m.id}', this.checked)"
+                              class="rounded border-slate-300 text-slate-900" />
+                          </td>
+                          <td class="py-2 px-3 font-mono font-semibold text-slate-800">${escapeHtml(r.partida.code)}</td>
+                          <td class="py-2 px-3 font-medium text-slate-900">${escapeHtml(m.desc)}</td>
+                          <td class="py-2 px-3">
+                            <span class="text-slate-600">${escapeHtml(m.family)}</span>
+                            ${m.isComplement ? '<span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-indigo-100 text-indigo-800">Compl.</span>' : ''}
+                          </td>
+                          <td class="py-2 px-3 text-center font-mono">${escapeHtml(m.unit)}</td>
+                          <td class="py-2 px-3 num-usd">${fmtExact(m.pctDesp, 2, 2)}%</td>
+                          <td class="py-2 px-3 num-usd text-slate-600">$${fmtExact(m.baseMat, 6, 4)}</td>
+                          <td class="py-2 px-3 num-usd font-bold text-slate-900">$${fmtUSD(m.descPuRenglon)}</td>
+                        </tr>
+                      `)).join('')}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            `}
+          </div>
+        </section>
+
+        <!-- =============================================================== -->
+        <!-- PASO 3: SALIDA OBLIGATORIA EN DOS BLOQUES (A y B) + EXPORTACIÓN -->
+        <!-- =============================================================== -->
+        <section class="space-y-6">
+          <!-- Barra de Acciones de Entrega -->
+          <div class="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-3 shadow-2xs">
+            <div>
+              <h3 class="text-sm font-bold text-slate-900">Entrega de Auditoría y Exportación en USD</h3>
+              <p class="text-xs text-slate-500">
+                ${evalDoc.isFailClosed
+                  ? 'Exportación oficial XLSX/CSV bloqueada por modo FAIL-CLOSED hasta completar verificación en hoja (Δ ≤ 0,02 USD).'
+                  : 'Documento verificado. Fórmulas vivas de Excel y fila de control habilitadas.'}
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              <button onclick="copyBloqueB()"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-slate-800 hover:bg-slate-700 text-white transition">
+                Copiar Bloque B
+              </button>
+
+              <button onclick="exportXLSX()"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                  evalDoc.isFailClosed
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed border border-slate-300'
+                    : 'bg-emerald-700 hover:bg-emerald-800 text-white shadow-sm'
+                }">
+                Exportar XLSX (Fórmulas Vivas + Control)
+              </button>
+
+              <button onclick="exportCSV()"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold transition ${
+                  evalDoc.isFailClosed
+                    ? 'bg-slate-200 text-slate-500 cursor-not-allowed border border-slate-300'
+                    : 'bg-white hover:bg-slate-50 text-slate-800 border border-slate-300'
+                }">
+                Exportar CSV
+              </button>
+
+              <button onclick="openResetModal()"
+                class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-bold bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 transition">
+                Limpiar sesión (sin arrastres)
+              </button>
+            </div>
+          </div>
+
+          <!-- BLOQUE A: TABLA COMPARATIVA EN USD DE P.U. Y SUBTOTALES -->
+          <div class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-[10px] font-mono uppercase tracking-wider text-emerald-300">Salida Obligatoria · Bloque A</span>
+                <h3 class="text-sm font-bold">Tabla Comparativa en USD de P.U. y Subtotales (Antes vs. Después)</h3>
+              </div>
+              ${evalDoc.isFailClosed
+                ? '<span class="px-2.5 py-0.5 rounded text-[11px] font-bold bg-amber-400 text-slate-950">BORRADOR — VERIFICAR EN HOJA</span>'
+                : '<span class="px-2.5 py-0.5 rounded text-[11px] font-bold bg-emerald-500 text-slate-950">CIERRE VERIFICADO</span>'}
+            </div>
+
+            <div class="overflow-x-auto">
+              <table class="w-full text-xs">
+                <thead class="bg-slate-100 text-slate-700 border-b border-slate-200">
+                  <tr>
+                    <th class="py-2.5 px-3 text-left">Código</th>
+                    <th class="py-2.5 px-3 text-left">Partida</th>
+                    <th class="py-2.5 px-2 text-center">Und</th>
+                    <th class="py-2.5 px-3 text-right">Cant. Obra</th>
+                    <th class="py-2.5 px-3 text-right">P.U. Antes (USD)</th>
+                    <th class="py-2.5 px-3 text-right">Desc. P.U. (USD)</th>
+                    <th class="py-2.5 px-3 text-right">P.U. Después (USD)</th>
+                    <th class="py-2.5 px-3 text-right">Subtotal Antes (USD)</th>
+                    <th class="py-2.5 px-3 text-right">Subtotal Después (USD)</th>
+                    <th class="py-2.5 px-3 text-right">Ahorro en Servicio (USD)</th>
+                    <th class="py-2.5 px-3 text-left">Estado / Condición</th>
+                  </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-200">
+                  ${evalDoc.rows.map(r => `
+                    <tr class="${r.hasRetired ? 'bg-white' : 'bg-slate-50/60 text-slate-500'}">
+                      <td class="py-2.5 px-3 font-mono font-bold text-slate-900">${escapeHtml(r.partida.code)}</td>
+                      <td class="py-2.5 px-3 font-medium text-slate-900">${escapeHtml(r.partida.desc)}</td>
+                      <td class="py-2.5 px-2 text-center font-mono">${escapeHtml(r.partida.unit)}</td>
+                      <td class="py-2.5 px-3 num-usd">${fmtExact(r.cantObra, 2, 2)}</td>
+                      <td class="py-2.5 px-3 num-usd">$${fmtUSD(r.puAntes)}</td>
+                      <td class="py-2.5 px-3 num-usd ${r.hasRetired ? 'text-amber-800 font-semibold' : ''}">
+                        ${r.hasRetired ? `-$${fmtUSD(r.descPu)}` : '$0.00'}
+                      </td>
+                      <td class="py-2.5 px-3 num-usd font-bold text-slate-900">$${fmtUSD(r.puDespues)}</td>
+                      <td class="py-2.5 px-3 num-usd">$${fmtUSD(r.subAntes)}</td>
+                      <td class="py-2.5 px-3 num-usd font-semibold text-slate-900">$${fmtUSD(r.subDespues)}</td>
+                      <td class="py-2.5 px-3 num-usd font-bold ${r.hasRetired ? 'text-emerald-700' : 'text-slate-400'}">
+                        $${fmtUSD(r.ahorroServicio)}
+                      </td>
+                      <td class="py-2.5 px-3">
+                        ${r.hasRetired
+                          ? `<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-blue-100 text-blue-900 border border-blue-200">Recalculada (${r.retiredMaterials.length} insumo${r.retiredMaterials.length > 1 ? 's' : ''})</span>`
+                          : `<span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-slate-200/70 text-slate-600">No aplica / Sin cambios</span>`
+                        }
+                      </td>
+                    </tr>
+                  `).join('')}
+                </tbody>
+
+                <!-- FILA DE CONTROL OBLIGATORIA CON SEMÁFORO -->
+                <tfoot class="bg-slate-900 text-white font-semibold border-t-2 border-slate-950">
+                  <tr>
+                    <td colspan="7" class="py-3 px-3 text-right uppercase tracking-wider text-[11px] text-slate-300">
+                      Fila de Control Obligatoria · ∑(Cant_Obra × P.U.) y Descuento Total en Servicio:
+                    </td>
+                    <td class="py-3 px-3 num-usd text-sm">$${fmtUSD(evalDoc.subtotalAntes)}</td>
+                    <td class="py-3 px-3 num-usd text-sm">$${fmtUSD(evalDoc.subtotalDespues)}</td>
+                    <td class="py-3 px-3 num-usd text-sm text-emerald-300">$${fmtUSD(evalDoc.descuentoEnServicio)}</td>
+                    <td class="py-3 px-3">
+                      ${evalDoc.controlError
+                        ? `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold bg-rose-500 text-white">
+                            ERROR · |Diff| $${fmtUSD(evalDoc.controlDiff)} &gt; 0,05 USD
+                          </span>`
+                        : `<span class="inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-bold bg-emerald-500 text-slate-950">
+                            OK · Diff $${fmtExact(evalDoc.controlDiff, 4, 2)} ≤ 0,05 USD
+                          </span>`
+                      }
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+
+          <!-- BLOQUE B: SOPORTE DE CÁLCULO CORTO POR PARTIDA AFECTADA -->
+          <div class="bg-white border border-slate-200 rounded-xl shadow-2xs overflow-hidden">
+            <div class="px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span class="text-[10px] font-mono uppercase tracking-wider text-blue-300">Salida Obligatoria · Bloque B</span>
+                <h3 class="text-sm font-bold">Soporte de Cálculo Corto por Partida Afectada (Listo para Copiar y Pegar)</h3>
+              </div>
+              <button onclick="copyBloqueB()"
+                class="px-3 py-1 rounded-lg text-xs font-bold bg-white/10 hover:bg-white/20 text-white transition">
+                Copiar Bloque B
+              </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+              <div>
+                <label class="block text-xs font-semibold text-slate-700 mb-1">
+                  Línea final breve de notas / supuestos de auditoría (integrada al Bloque B):
+                </label>
+                <input type="text" value="${escapeHtml(doc.noteBloqueB)}"
+                  onchange="updateDocField('noteBloqueB', this.value)"
+                  class="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-slate-50 focus:bg-white focus:outline-none focus:border-slate-900" />
+              </div>
+
+              <pre class="p-4 rounded-xl bg-slate-950 text-slate-100 font-mono text-xs overflow-x-auto whitespace-pre-wrap leading-relaxed border border-slate-800">${escapeHtml(bloqueBText)}</pre>
+            </div>
+          </div>
+        </section>
+      `;
+    }
+
+    // Inicializar la aplicación cargando el Dataset Ejemplo USD de Oferente A para prueba inmediata
+    window.addEventListener('DOMContentLoaded', () => {
+      loadSampleDataset('OFERENTE_A');
+    });
+  </script>
+</body>
+</html>
